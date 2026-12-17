@@ -1,0 +1,27 @@
+name: expim-analytics
+services:
+  app:
+    image: expim-analytics:${EXPIM_REVISION:?Set EXPIM_REVISION}
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:18484:3000"
+    environment:
+      DEMO_ORIGIN: https://test.azhukov-dev.ru
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3

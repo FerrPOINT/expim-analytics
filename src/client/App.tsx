@@ -1,0 +1,83 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Dashboard, Period } from '../shared/contracts.ts';
+import { getDashboard } from './api/client.ts';
+import { Icon } from './components/ui.tsx';
+import { SaleDetail } from './components/SalesTable.tsx';
+import { OperationForm } from './components/OperationForm.tsx';
+import { Overview } from './pages/Overview.tsx';
+import { Operations } from './pages/Operations.tsx';
+import { Inventory } from './pages/Inventory.tsx';
+
+type View = 'overview' | 'operations' | 'inventory';
+const views: Record<View, { label: string; title: string; description: string }> = {
+  overview: { label: 'Обзор', title: 'Управленческий обзор', description: 'Финансовый результат и состояние товаров за выбранный период.' },
+  operations: { label: 'Операции', title: 'Журнал операций', description: 'Продажи, поступления и детализация себестоимости.' },
+  inventory: { label: 'Остатки', title: 'Товарные остатки', description: 'Доступные партии и их стоимость на конец периода.' }
+};
+export function App() {
+  const [view, setView] = useState<View>('overview');
+  const [data, setData] = useState<Dashboard>();
+  const [period, setPeriod] = useState<Required<Period>>({ from: '', to: '' });
+  const [draft, setDraft] = useState<Required<Period>>({ from: '', to: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [modal, setModal] = useState<'operation' | number | null>(null);
+  const [notice, setNotice] = useState('');
+  const requestId = useRef(0);
+  async function load(next?: Required<Period>) {
+    const id = ++requestId.current;
+    setLoading(true);
+    try {
+      const result = await getDashboard(next);
+      if (id !== requestId.current) return;
+      const selected = next ?? { from: result.bounds.first ?? '2026-01-01', to: result.bounds.last ?? '2026-12-31' };
+      setData(result); setPeriod(selected); setDraft(selected); setError('');
+    } catch (e) {
+      if (id === requestId.current) setError(e instanceof Error ? e.message : 'Не удалось загрузить отчёт');
+    } finally { if (id === requestId.current) setLoading(false); }
+  }
+  useEffect(() => { void load(); return () => { requestId.current++; }; }, []);
+  function apply(event: FormEvent) {
+    event.preventDefault(); setNotice('');
+    if (draft.from > draft.to) { setError('Начало периода позже окончания'); return; }
+    void load(draft);
+  }
+  async function saved(date: string) {
+    const next = { from: date < period.from ? date : period.from, to: date > period.to ? date : period.to };
+    await load(next);
+    setNotice('Операция сохранена. Показатели пересчитаны.');
+  }
+  return <div className="shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark">E</div><div><strong>EXPIM</strong><small>Business analytics</small></div></div>
+      <div className="nav-heading">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+      <nav aria-label="Основная навигация">{(Object.keys(views) as View[]).map(key =>
+        <button key={key} className={'nav-item ' + (view === key ? 'active' : '')} aria-current={view === key ? 'page' : undefined}
+          onClick={() => { setView(key); setNotice(''); }}><Icon name={key}/>{views[key].label}</button>)}</nav>
+      <div className="sidebar-footer"><span className="status-dot"/><div><strong>EXPIM Analytics</strong><small>Рабочее пространство</small></div></div>
+    </aside>
+    <main>
+      <header className="topbar"><div className="breadcrumb">Аналитика <span>/</span> <b>{views[view].label}</b></div>
+        <button className="primary" disabled={!data} onClick={() => setModal('operation')}><Icon name="plus"/>Добавить операцию</button></header>
+      <div className="content">
+        <div className="page-heading"><span className="eyebrow">УПРАВЛЕНЧЕСКАЯ АНАЛИТИКА</span>
+          <h1>{views[view].title}</h1><p>{views[view].description}</p></div>
+        <form className="period" onSubmit={apply}><Icon name="calendar"/>
+          <label>С <input type="date" required value={draft.from} onChange={e => setDraft({ ...draft, from: e.target.value })}/></label>
+          <span>—</span><label>По <input type="date" required value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })}/></label>
+          <button className="secondary" disabled={loading}>Применить</button>
+        </form>
+        {error && <div className="error" role="alert">{error} {!data && <button className="text-button" onClick={() => void load()}>Повторить</button>}</div>}
+        {notice && <div className="notice" role="status">{notice}</div>}
+        {!data && loading && <p className="empty" role="status">Загрузка отчёта…</p>}
+        {data && <div className="view" aria-busy={loading}>
+          {view === 'overview' && <Overview data={data} onSale={setModal} onOperations={() => setView('operations')}/>}
+          {view === 'operations' && <Operations data={data} onSale={setModal}/>}
+          {view === 'inventory' && <Inventory data={data} to={period.to}/>}
+        </div>}
+      </div>
+    </main>
+    {modal === 'operation' && data && <OperationForm products={data.products} date={period.to} onClose={() => setModal(null)} onSaved={saved}/>}
+    {typeof modal === 'number' && data && <SaleDetail data={data} id={modal} onClose={() => setModal(null)}/>}
+  </div>;
+}
