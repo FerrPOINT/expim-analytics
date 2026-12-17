@@ -10,6 +10,12 @@ const fields = {
   productId: id, date, quantity: Type.Integer({ minimum: 1, maximum: 100000 }), unitAmount: amount
 };
 export const ReceiptInput = Type.Object(fields, { additionalProperties: false });
+export const ProductInput = Type.Object({
+  sku: Type.String({ minLength: 1, maxLength: 80 }), name: Type.String({ minLength: 1, maxLength: 200 }),
+  ozonId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+  wildberriesId: Type.Optional(Type.String({ minLength: 1, maxLength: 100 }))
+}, { additionalProperties: false });
+export type ProductInput = Static<typeof ProductInput>;
 export const SaleInput = Type.Object({
   ...fields, marketplace,
   commission: amount, logistics: amount, advertising: amount
@@ -48,6 +54,7 @@ export const LotSchema = Type.Object({
   id: number, product: string, date: string, quantity: number, unit_cost: number, value: number
 });
 export const DashboardSchema = Type.Object({
+  dataMode: Type.Union([Type.Literal('example'), Type.Literal('local')]),
   totals: Type.Object(totalFields),
   byProduct: Type.Array(Type.Object({ id: number, name: string, ...totalFields })),
   byMarketplace: Type.Array(Type.Object({ name: marketplace, ...totalFields })),

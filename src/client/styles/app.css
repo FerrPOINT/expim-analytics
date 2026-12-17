@@ -36,6 +36,7 @@ nav { display: grid; gap: 5px; }
 .status-dot { width: 9px; height: 9px; border-radius: 50%; background: #63cbb2; box-shadow: 0 0 0 4px #28493f; }
 main { min-width: 0; }
 .topbar { min-height: 70px; padding: 10px 36px; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fff; border-bottom: 1px solid var(--line); }
+.topbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .breadcrumb { color: var(--muted); font-size: 14px; }
 .breadcrumb span { padding: 0 8px; color: #9aa8b9; }
 .breadcrumb b { color: var(--ink); }

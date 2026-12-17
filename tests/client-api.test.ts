@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/api/client.ts';
+import { createOperation, createProduct, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/data/client.ts';
 import { sampleDashboard } from './client-fixture.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -41,6 +41,15 @@ test('network failures and server errors leave the operation outcome unknown', a
   const input = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 };
   for (let i = 0; i < 3; i++)
     await expect(createOperation('receipt', input, 'key')).rejects.toBeInstanceOf(OperationOutcomeUnknown);
+});
+
+test('posts a product to the catalog endpoint', async () => {
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ id: 7 }) });
+  vi.stubGlobal('fetch', fetcher);
+  const input = { sku: 'C-1', name: 'Чашка' };
+  expect(await createProduct(input, 'key')).toEqual({ id: 7 });
+  expect(fetcher.mock.calls[0][0]).toBe('/api/products');
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(input);
 });
 
 test('requests individual resources with paging and cancellation', async () => {

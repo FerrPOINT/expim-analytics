@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { getInventory } from '../api/client.ts';
-import { ResourceStatus, useResource } from '../api/useResource.tsx';
+import { getInventory } from '../data/client.ts';
+import { ResourceStatus, useResource } from '../data/useResource.tsx';
 import { dateLabel, money, Pagination, TableScroll } from '../components/ui.tsx';
 
 export function Inventory({ to }: { to: string }) {

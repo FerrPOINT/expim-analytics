@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import { marketplaces, type Marketplace } from '../../shared/marketplaces.ts';
 import type { Period, Product, SalesFilter } from '../../shared/contracts.ts';
-import { getReceipts, getSales } from '../api/client.ts';
-import { ResourceStatus, useResource } from '../api/useResource.tsx';
+import { getReceipts, getSales } from '../data/client.ts';
+import { ResourceStatus, useResource } from '../data/useResource.tsx';
 import { SalesTable } from '../components/SalesTable.tsx';
 import { Select } from '../components/Select.tsx';
 import { dateLabel, money, Pagination, TableScroll } from '../components/ui.tsx';

@@ -5,7 +5,7 @@ import { Period, SalesFilter, DashboardSchema, ProductSchema, ReceiptSchema, Sal
   InventorySchema, SaleDetailSchema } from '../../shared/contracts.ts';
 import { dashboard, inventory, products, receiptsPage, saleDetail, salesPage } from './reports.ts';
 
-export function reportRoutes(app: FastifyInstance) {
+export function reportRoutes(app: FastifyInstance, exampleData: boolean) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const paging = {
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
@@ -17,7 +17,7 @@ export function reportRoutes(app: FastifyInstance) {
     Type.Object({ items: Type.Array(item), total: Type.Number() });
 
   api.get('/api/dashboard', { schema: { querystring: Period, response: { 200: DashboardSchema } } }, async request =>
-    dashboard(request.database, request.query.from, request.query.to));
+    ({ ...dashboard(request.database, request.query.from, request.query.to), dataMode: exampleData ? 'example' as const : 'local' as const }));
   api.get('/api/products', { schema: { response: { 200: Type.Array(ProductSchema) } } }, async request =>
     products(request.database));
   api.get('/api/receipts', { schema: { querystring: listPeriod, response: { 200: page(ReceiptSchema) } } }, async request =>

@@ -22,6 +22,13 @@ test('the development proxy preserves the browser host for writes', async () => 
     await vite.listen();
     const port = (vite.httpServer!.address() as AddressInfo).port;
     const origin = 'http://127.0.0.1:' + port;
+    const appModule = await fetch(origin + '/App.tsx');
+    expect(appModule.status).toBe(200);
+    const source = await appModule.text();
+    expect(source).toContain('/data/client.ts');
+    const clientModule = await fetch(origin + '/data/client.ts');
+    expect(clientModule.status).toBe(200);
+    expect(await clientModule.text()).toContain('getDashboard');
     const response = await fetch(origin + '/api/receipts', {
       method: 'POST', headers: { origin, 'content-type': 'application/json', 'idempotency-key': randomUUID() },
       body: JSON.stringify({ productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 })

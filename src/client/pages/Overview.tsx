@@ -37,18 +37,19 @@ export function Overview({ data, onSale, onDrill }: { data: Dashboard; onSale: (
         </div>)}</div>
       </section>
       <section className="panel"><div className="section-heading"><div><span className="eyebrow">СТРУКТУРА</span><h2>Расходы</h2></div></div>
-        <div className="expense-chart">
+        {data.expenseCategories.length ? <div className="expense-chart">
           <div className="donut" style={{ background: t.expenses ? 'conic-gradient(' + gradient + ')' : '#e5e9ef' }}>
             <div><small>Всего</small><strong>{money(t.expenses)}</strong></div>
           </div>
           <div className="legend">{categories.map(c => <div key={c.key}><i style={{ background: c.color }}/><span>{c.label}</span><b>{money(c.amount)}</b></div>)}</div>
-        </div>
+        </div> : <p className="empty">Расходов за выбранный период нет.</p>}
       </section>
     </div>
     <section className="panel"><div className="section-heading"><div><span className="eyebrow">КАНАЛЫ ПРОДАЖ</span><h2>Маркетплейсы</h2></div></div>
-      <TableScroll label="Таблица маркетплейсов"><table><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr></thead>
+      {data.byMarketplace.length ? <TableScroll label="Таблица маркетплейсов"><table><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr></thead>
         <tbody>{data.byMarketplace.map(p => <tr key={p.name}><td><button className={'badge ' + (p.name === 'Ozon' ? 'ozon' : 'wb')} onClick={() => onDrill({ marketplace: p.name })}>{p.name}</button></td>
           <td>{money(p.revenue)}</td><td>{money(p.expenses)}</td><td><strong>{money(p.profit)}</strong></td><td>{percent(p.margin)}</td></tr>)}</tbody></table></TableScroll>
+        : <p className="empty">Продаж по площадкам за выбранный период нет.</p>}
     </section>
     <section className="panel"><div className="section-heading"><div><span className="eyebrow">ЖУРНАЛ</span><h2>Продажи</h2></div>
       <button className="secondary" onClick={() => onDrill({})}>Все операции <Icon name="arrow"/></button></div>

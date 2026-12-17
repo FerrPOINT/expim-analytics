@@ -110,7 +110,7 @@ test('public demo returns a capacity error for new sessions', async () => {
 test('public demo limits operations per session', async () => {
   const db = fixture();
   const insert = db.prepare('INSERT INTO receipts(product_id,date,quantity,unit_cost) VALUES (1,?,?,?)');
-  for (let i = 0; i < 493; i++) insert.run('2026-12-08', 1, 100);
+  for (let i = 0; i < 491; i++) insert.run('2026-12-08', 1, 100);
   const get = vi.spyOn(DemoSessions.prototype, 'get').mockReturnValue({ id: 'test', db });
   const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
   try {
@@ -124,7 +124,7 @@ test('public demo limits operations per session', async () => {
     expect(replay.json()).toEqual(saved.json());
     const result = await app.inject({ ...request, headers: { ...request.headers, 'idempotency-key': randomUUID() } });
     expect(result.statusCode).toBe(429);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM receipts').get()!.n).toBe(497);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM receipts').get()!.n).toBe(495);
   } finally { await app.close(); get.mockRestore(); db.close(); }
 });
 

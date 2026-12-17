@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { Product, ReceiptInput, SaleInput } from '../../shared/contracts.ts';
-import { createOperation, OperationOutcomeUnknown } from '../api/client.ts';
+import { createOperation, OperationOutcomeUnknown } from '../data/client.ts';
 import { Modal } from './ui.tsx';
 import { Select } from './Select.tsx';
 import { marketplaces, type Marketplace } from '../../shared/marketplaces.ts';
@@ -59,7 +59,7 @@ export function OperationForm({ products, date, onClose, onSaved }: {
         <Select label="Маркетплейс" value={marketplace} onChange={value => setMarketplace(value as Marketplace)}
           options={marketplaces.map(m => ({ value: m, label: m }))}/>
         <div className="form-grid">{[['commission', 'Комиссия'], ['logistics', 'Логистика'], ['advertising', 'Реклама']].map(([key, label]) =>
-          <label key={key}>{label}, ₽<input name={key} type="number" min="0" max="1000000" step="0.01" defaultValue="0" required/></label>)}</div>
+          <label key={key}>{label}, ₽<input name={key} type="number" min="0" max="1000000" step="0.01" required/></label>)}</div>
       </>}
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Dashboard, Period, SalesFilter } from '../shared/contracts.ts';
-import { getDashboard } from './api/client.ts';
+import { getDashboard } from './data/client.ts';
 import { Icon } from './components/ui.tsx';
 import { SaleDetail } from './components/SalesTable.tsx';
 import { OperationForm } from './components/OperationForm.tsx';
+import { ProductForm } from './components/ProductForm.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Operations } from './pages/Operations.tsx';
 import { Inventory } from './pages/Inventory.tsx';
@@ -22,7 +23,7 @@ export function App() {
   const [error, setError] = useState('');
   const [periodError, setPeriodError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [modal, setModal] = useState<'operation' | number | null>(null);
+  const [modal, setModal] = useState<'operation' | 'product' | number | null>(null);
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
   const [salesFilter, setSalesFilter] = useState<SalesFilter>({});
@@ -60,6 +61,10 @@ export function App() {
     const refreshed = await load(next);
     setNotice(refreshed ? 'Операция сохранена. Показатели пересчитаны.' : 'Операция сохранена. Не удалось обновить отчёт.');
   }
+  async function productSaved() {
+    const refreshed = await load(period);
+    setNotice(refreshed ? 'Товар сохранён.' : 'Товар сохранён. Не удалось обновить отчёт.');
+  }
   return <div className="shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">E</div><div><strong>EXPIM</strong><small>Business analytics</small></div></div>
@@ -71,10 +76,12 @@ export function App() {
     </aside>
     <main>
       <header className="topbar"><div className="breadcrumb">Аналитика <span>/</span> <b>{views[view].label}</b></div>
-        <button className="primary" disabled={!data} onClick={() => setModal('operation')}><Icon name="plus"/>Добавить операцию</button></header>
+        <div className="topbar-actions"><button className="secondary" disabled={!data} onClick={() => setModal('product')}><Icon name="plus"/>Добавить товар</button>
+        <button className="primary" disabled={!data?.byProduct.length} onClick={() => setModal('operation')}><Icon name="plus"/>Добавить операцию</button></div></header>
       <div className="content">
         <div className="page-heading"><span className="eyebrow">УПРАВЛЕНЧЕСКАЯ АНАЛИТИКА</span>
           <h1>{views[view].title}</h1><p>{views[view].description}</p></div>
+        {data?.dataMode === 'example' && <div className="notice" role="status">Учебные данные из задания. Изменения хранятся временно.</div>}
         <form className="period" onSubmit={apply}><Icon name="calendar"/>
           <label>С <input type="date" required value={draft.from} aria-invalid={!!periodError} onChange={e => { setPeriodError(''); setDraft({ ...draft, from: e.target.value }); }}/></label>
           <span>—</span><label>По <input type="date" required value={draft.to} aria-invalid={!!periodError} onChange={e => { setPeriodError(''); setDraft({ ...draft, to: e.target.value }); }}/></label>
@@ -84,7 +91,10 @@ export function App() {
         {error && <div className="error" role="alert">{error}{data && ' Показаны предыдущие данные.'} <button className="text-button" onClick={() => void load(lastRequest.current)}>Повторить</button></div>}
         {notice && <div className="notice" role="status">{notice}</div>}
         {!data && loading && <p className="empty" role="status">Загрузка отчёта…</p>}
-        {data && <div className="view" aria-busy={loading}>
+        {data && !data.byProduct.length && <section className="panel"><h2>Каталог пуст</h2>
+          <p>Добавьте первый товар, затем внесите поступления и продажи.</p>
+          <button className="primary" onClick={() => setModal('product')}>Добавить первый товар</button></section>}
+        {data && !!data.byProduct.length && <div className="view" aria-busy={loading}>
           {view === 'overview' && <Overview data={data} onSale={setModal} onDrill={drill}/>}
           {view === 'operations' && <Operations key={period.from + period.to + revision} period={period} filter={salesFilter}
             products={data.byProduct} onFilter={setSalesFilter} onSale={setModal}/>}
@@ -93,6 +103,7 @@ export function App() {
       </div>
     </main>
     {modal === 'operation' && data && <OperationForm products={data.byProduct} date={period.to} onClose={() => setModal(null)} onSaved={saved}/>}
+    {modal === 'product' && <ProductForm onClose={() => setModal(null)} onSaved={productSaved}/>}
     {typeof modal === 'number' && <SaleDetail key={modal} id={modal} onClose={() => setModal(null)}/>}
   </div>;
 }

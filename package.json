@@ -8,6 +8,7 @@
     "db:init": "node src/server/database/init.ts",
     "build": "vite build",
     "start": "npm run db:init && npm run build && node src/server/start.ts",
+    "example": "npm run build && node src/server/example.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint src tests scripts vite.config.ts vitest.config.ts",
     "test": "vitest run",

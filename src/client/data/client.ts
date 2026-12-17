@@ -1,4 +1,4 @@
-import type { Dashboard, Inventory, Page, Period, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
+import type { Dashboard, Inventory, Page, Period, ProductInput, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = AbortSignal.timeout(15000);
@@ -39,11 +39,17 @@ export function getSaleDetail(id: number, signal: AbortSignal) {
 }
 export class OperationOutcomeUnknown extends Error {}
 
-export async function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput, key: string) {
+export function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput, key: string) {
+  return write(kind === 'receipt' ? '/api/receipts' : '/api/sales', input, key);
+}
+export function createProduct(input: ProductInput, key: string) {
+  return write('/api/products', input, key);
+}
+async function write(path: string, input: ReceiptInput | SaleInput | ProductInput, key: string) {
   let response: Response;
   let body: { id?: number; error?: string };
   try {
-    response = await fetch(kind === 'receipt' ? '/api/receipts' : '/api/sales', {
+    response = await fetch(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
       body: JSON.stringify(input), signal: AbortSignal.timeout(15000)
     });

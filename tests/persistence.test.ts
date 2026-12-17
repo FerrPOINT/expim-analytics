@@ -39,11 +39,15 @@ test('database initialization command is idempotent', () => {
     });
     expectSuccess(initialize());
     const db = openDatabase(path);
-    try { addOperation(db, 'receipt', { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 90000 }); }
+    try {
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n, 0);
+      db.exec("INSERT INTO products(sku,name) VALUES ('LOCAL-1','Локальный товар')");
+      addOperation(db, 'receipt', { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 90000 });
+    }
     finally { db.close(); }
     expectSuccess(initialize());
     const reopened = openDatabase(path);
-    try { assert.equal(dashboard(reopened).stockValue, 370000); }
+    try { assert.equal(dashboard(reopened).stockValue, 90000); }
     finally { reopened.close(); }
   } finally { if (existsSync(path)) unlinkSync(path); rmdirSync(directory); }
 });

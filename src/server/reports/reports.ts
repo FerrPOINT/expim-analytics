@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { validDate } from '../domain/date.ts';
 import { InputError, NotFoundError } from '../domain/errors.ts';
-import { marketplaces, type Dashboard, type Expense, type Inventory, type Page,
+import { type Dashboard, type Expense, type Inventory, type Page,
   type Product, type Receipt, type Sale, type SaleDetail, type SalesFilter, type Totals } from '../../shared/contracts.ts';
 
 const salesQuery = readFileSync(new URL('./report.sql', import.meta.url), 'utf8').trim();
@@ -94,7 +94,7 @@ export function inventory(db: DatabaseSync, to = lastDate, limit = 50, offset = 
   return { stock, lots, total };
 }
 
-export function dashboard(db: DatabaseSync, from?: string, to?: string): Dashboard {
+export function dashboard(db: DatabaseSync, from?: string, to?: string): Omit<Dashboard, 'dataMode'> {
   const range = period(from, to);
   const grouped = db.prepare(`SELECT product_id, marketplace, SUM(revenue) AS revenue,
     SUM(cogs) AS cogs, SUM(expenses) AS expenses, SUM(quantity) AS quantity
@@ -109,7 +109,8 @@ export function dashboard(db: DatabaseSync, from?: string, to?: string): Dashboa
   const byProduct = products(db).map(p => ({
     id: p.id, name: p.name, ...totals(productGroups.get(p.id) ?? [])
   }));
-  const byMarketplace = marketplaces.map(name => ({
+  const activeMarketplaces = [...new Set(grouped.map(row => row.marketplace))].sort();
+  const byMarketplace = activeMarketplaces.map(name => ({
     name, ...totals(grouped.filter(row => row.marketplace === name))
   }));
   const expenseCategories = db.prepare(`SELECT e.category, SUM(e.amount) AS amount FROM expenses e

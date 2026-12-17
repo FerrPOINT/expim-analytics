@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import type { Sale } from '../../shared/contracts.ts';
-import { getSaleDetail } from '../api/client.ts';
-import { ResourceStatus, useResource } from '../api/useResource.tsx';
+import { getSaleDetail } from '../data/client.ts';
+import { ResourceStatus, useResource } from '../data/useResource.tsx';
 import { categoryName, dateLabel, Icon, Modal, money, TableScroll } from './ui.tsx';
 
 export function SalesTable({ sales, onSelect }: { sales: Sale[]; onSelect: (id: number) => void }) {

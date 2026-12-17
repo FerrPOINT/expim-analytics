@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
-import { transaction } from '../database/connection.ts';
+import { withRequest } from './requests.ts';
 import { allocateFifo } from './fifo.ts';
-import { ConflictError, InputError, NotFoundError } from '../domain/errors.ts';
+import { InputError, NotFoundError } from '../domain/errors.ts';
 import { validDate } from '../domain/date.ts';
 import { marketplaces, type Marketplace } from '../../shared/contracts.ts';
 function integer(value: unknown, min: number, max: number, label: string): number {
@@ -20,18 +19,9 @@ export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: 
     throw new InputError('Выберите маркетплейс');
   const fees = kind === 'sale' ? ['commission', 'logistics', 'advertising'].map(category =>
     [category, integer(input[category], 0, 100000000, category)] as const) : [];
-  const fingerprint = createHash('sha256').update(JSON.stringify([
+  return withRequest(db, requestKey, [
     kind, product, date, quantity, price, kind === 'sale' ? input.marketplace : null, fees
-  ])).digest('hex');
-  return transaction(db, () => {
-    if (requestKey) {
-      const previous = db.prepare('SELECT fingerprint, operation_id FROM operation_requests WHERE request_key = ?')
-        .get(requestKey) as { fingerprint: string; operation_id: number } | undefined;
-      if (previous) {
-        if (previous.fingerprint !== fingerprint) throw new ConflictError('Ключ запроса уже использован для другой операции');
-        return { id: previous.operation_id };
-      }
-    }
+  ], () => {
     let id: number;
     if (kind === 'receipt') {
       id = Number(db.prepare('INSERT INTO receipts(product_id,date,quantity,unit_cost) VALUES (?,?,?,?)')
@@ -43,8 +33,6 @@ export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: 
       for (const [category, amount] of fees) insert.run(id, category, amount);
     }
     allocateFifo(db, product);
-    if (requestKey) db.prepare('INSERT INTO operation_requests(request_key, fingerprint, operation_id) VALUES (?,?,?)')
-      .run(requestKey, fingerprint, id);
-    return { id };
+    return id;
   });
 }

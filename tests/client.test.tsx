@@ -6,11 +6,11 @@ import { userEvent } from '@testing-library/user-event';
 import { App } from '../src/client/App.tsx';
 import { dateLabel, money, percent } from '../src/client/components/ui.tsx';
 import { sampleDashboard, sampleDetail, sampleInventory, sampleReceipts } from './client-fixture.ts';
-import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/api/client.ts';
+import { createOperation, createProduct, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/data/client.ts';
 
-vi.mock('../src/client/api/client.ts', async importOriginal => ({
-  ...await importOriginal<typeof import('../src/client/api/client.ts')>(),
-  getDashboard: vi.fn(), createOperation: vi.fn(), getInventory: vi.fn(),
+vi.mock('../src/client/data/client.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/client/data/client.ts')>(),
+  getDashboard: vi.fn(), createOperation: vi.fn(), createProduct: vi.fn(), getInventory: vi.fn(),
   getReceipts: vi.fn(), getSaleDetail: vi.fn(), getSales: vi.fn()
 }));
 
@@ -32,6 +32,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.mocked(getDashboard).mockReset();
   vi.mocked(createOperation).mockReset();
+  vi.mocked(createProduct).mockReset();
   vi.mocked(getDashboard).mockResolvedValue(report());
   vi.mocked(getSales).mockResolvedValue({ items: sampleDashboard.recentSales, total: 3 });
   vi.mocked(getReceipts).mockResolvedValue({ items: sampleReceipts, total: 3 });
@@ -41,6 +42,60 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('analytics interface', () => {
+  test('starts with an empty local catalog and accepts a real product', async () => {
+    const empty = report();
+    empty.dataMode = 'local'; empty.byProduct = []; empty.byMarketplace = [];
+    vi.mocked(getDashboard).mockResolvedValueOnce(empty).mockResolvedValue(report());
+    vi.mocked(createProduct).mockResolvedValue({ id: 1 });
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByText('Каталог пуст');
+    expect(screen.getByRole('button', { name: 'Добавить операцию' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Добавить первый товар' }));
+    await user.type(screen.getByLabelText('Название'), 'Чайник');
+    await user.type(screen.getByLabelText('Внутренний SKU'), 'SKU-42');
+    await user.click(screen.getByRole('button', { name: 'Сохранить товар' }));
+    await screen.findByText('Товар сохранён.');
+    expect(createProduct).toHaveBeenCalledWith({ name: 'Чайник', sku: 'SKU-42' }, expect.any(String));
+  });
+
+  test('retries uncertain product writes with the same mappings and key', async () => {
+    const user = userEvent.setup();
+    vi.mocked(createProduct).mockRejectedValueOnce(new OperationOutcomeUnknown('Нет ответа'))
+      .mockRejectedValueOnce(new Error('Ошибка сервера')).mockResolvedValueOnce({ id: 3 });
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Добавить товар' }));
+    await user.type(screen.getByLabelText('Название'), 'Чашка');
+    await user.type(screen.getByLabelText('Внутренний SKU'), 'C-1');
+    await user.type(screen.getByLabelText('ID на Ozon (необязательно)'), 'oz-1');
+    await user.type(screen.getByLabelText('ID на Wildberries (необязательно)'), 'wb-1');
+    await user.click(screen.getByRole('button', { name: 'Сохранить товар' }));
+    await screen.findByText('Нет ответа');
+    await user.click(screen.getByRole('button', { name: 'Повторить проверку' }));
+    await screen.findByText('Ошибка сервера');
+    await user.click(screen.getByRole('button', { name: 'Повторить проверку' }));
+    await screen.findByText('Товар сохранён.');
+    const calls = vi.mocked(createProduct).mock.calls;
+    expect(calls[0][0]).toEqual({ name: 'Чашка', sku: 'C-1', ozonId: 'oz-1', wildberriesId: 'wb-1' });
+    expect(calls[1]).toEqual(calls[0]); expect(calls[2]).toEqual(calls[0]);
+  });
+
+  test('allows correcting a rejected product submission', async () => {
+    const user = userEvent.setup();
+    vi.mocked(createProduct).mockRejectedValueOnce(new Error('SKU занят')).mockResolvedValueOnce({ id: 3 });
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Добавить товар' }));
+    await user.type(screen.getByLabelText('Название'), 'Чашка');
+    await user.type(screen.getByLabelText('Внутренний SKU'), 'C-1');
+    await user.click(screen.getByRole('button', { name: 'Сохранить товар' }));
+    await screen.findByText('SKU занят');
+    await user.type(screen.getByLabelText('Внутренний SKU'), '2');
+    await user.click(screen.getByRole('button', { name: 'Сохранить товар' }));
+    await screen.findByText('Товар сохранён.');
+    expect(vi.mocked(createProduct).mock.calls[1][0].sku).toBe('C-12');
+  });
   test('formats money, margin and dates', () => {
     expect(money(125050)).toContain('1 250,50');
     expect(money(-100)).toContain('-1');
@@ -129,6 +184,8 @@ describe('analytics interface', () => {
     await user.click(within(dialog).getByRole('combobox', { name: 'Маркетплейс' }));
     await user.click(within(dialog).getByRole('option', { name: 'Wildberries' }));
     await user.type(within(dialog).getByLabelText('Цена за единицу, ₽'), '1500');
+    for (const label of ['Комиссия, ₽', 'Логистика, ₽', 'Реклама, ₽'])
+      await user.type(within(dialog).getByLabelText(label), '0');
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить операцию' }));
     await within(dialog).findByRole('alert');
     expect(createOperation).toHaveBeenCalledWith('sale', expect.objectContaining({

@@ -12,7 +12,7 @@ import { reportRoutes } from './reports/routes.ts';
 declare module 'fastify' {
   interface FastifyRequest { database: DatabaseSync }
 }
-type Options = { database?: DatabaseSync; demoOrigin?: string; serveClient?: boolean; logger?: boolean };
+type Options = { database?: DatabaseSync; demoOrigin?: string; exampleData?: boolean; serveClient?: boolean; logger?: boolean };
 export async function buildApp(options: Options = {}) {
   if (options.demoOrigin !== undefined) {
     const origin = URL.canParse(options.demoOrigin) ? new URL(options.demoOrigin) : undefined;
@@ -51,7 +51,7 @@ export async function buildApp(options: Options = {}) {
       const key = request.headers['idempotency-key'];
       const replay = typeof key === 'string' && session.db.prepare('SELECT 1 FROM operation_requests WHERE request_key = ?').get(key);
       if (request.method === 'POST' && !replay && Number(session.db.prepare(
-        'SELECT (SELECT COUNT(*) FROM receipts) + (SELECT COUNT(*) FROM sales) AS n'
+        'SELECT (SELECT COUNT(*) FROM receipts) + (SELECT COUNT(*) FROM sales) + (SELECT COUNT(*) FROM products) AS n'
       ).get()!.n) >= 500) return reply.code(429).send({ error: 'Достигнут лимит операций демо' });
       reply.setCookie('expim_demo', session.id, {
         path: '/', httpOnly: true, sameSite: 'lax', secure: options.demoOrigin!.startsWith('https:'), maxAge: 1800
@@ -74,7 +74,7 @@ export async function buildApp(options: Options = {}) {
     app.log.error(error);
     return reply.code(500).send({ error: 'Внутренняя ошибка сервера' });
   });
-  reportRoutes(app);
+  reportRoutes(app, !!sessions || !!options.exampleData);
   operationRoutes(app);
   app.get('/health', async () => ({ status: 'ok', revision: process.env.APP_REVISION ?? 'local' }));
   if (options.serveClient) await app.register(staticFiles, { root: resolve('dist/client'), prefix: '/' });

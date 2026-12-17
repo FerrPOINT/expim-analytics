@@ -1,6 +1,7 @@
 import type { Dashboard, Inventory, Receipt, Allocation, Expense, SaleDetail } from '../src/shared/contracts.ts';
 
 export const sampleDashboard: Dashboard = {
+  dataMode: 'example',
   "bounds": {
     "first": "2026-12-01",
     "last": "2026-12-07"
