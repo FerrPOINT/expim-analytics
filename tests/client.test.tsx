@@ -6,9 +6,10 @@ import { userEvent } from '@testing-library/user-event';
 import { App } from '../src/client/App.tsx';
 import { dateLabel, money, percent } from '../src/client/components/ui.tsx';
 import { sampleDashboard, sampleDetail, sampleInventory, sampleReceipts } from './client-fixture.ts';
-import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales } from '../src/client/api/client.ts';
+import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/api/client.ts';
 
-vi.mock('../src/client/api/client.ts', () => ({
+vi.mock('../src/client/api/client.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/client/api/client.ts')>(),
   getDashboard: vi.fn(), createOperation: vi.fn(), getInventory: vi.fn(),
   getReceipts: vi.fn(), getSaleDetail: vi.fn(), getSales: vi.fn()
 }));
@@ -112,7 +113,7 @@ describe('analytics interface', () => {
     await screen.findByText('Операция сохранена. Показатели пересчитаны.');
     expect(createOperation).toHaveBeenCalledWith('receipt', {
       productId: 1, date: '2026-12-07', quantity: 1, unitAmount: 90000
-    });
+    }, expect.any(String));
     expect(getDashboard).toHaveBeenCalledTimes(2);
   });
 
@@ -132,9 +133,25 @@ describe('analytics interface', () => {
     await within(dialog).findByRole('alert');
     expect(createOperation).toHaveBeenCalledWith('sale', expect.objectContaining({
       marketplace: 'Wildberries', unitAmount: 150000, commission: 0, logistics: 0, advertising: 0
-    }));
+    }), expect.any(String));
     await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('retries an uncertain write with the original key and unchanged data', async () => {
+    const user = userEvent.setup();
+    vi.mocked(createOperation).mockRejectedValueOnce(new OperationOutcomeUnknown('Ответ сервера не получен'))
+      .mockResolvedValueOnce({ id: 4 });
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Добавить операцию' }));
+    await user.type(screen.getByLabelText('Цена за единицу, ₽'), '900');
+    await user.click(screen.getByRole('button', { name: 'Сохранить операцию' }));
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Цена за единицу, ₽').matches(':disabled')).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Повторить проверку' }));
+    await screen.findByText('Операция сохранена. Показатели пересчитаны.');
+    expect(vi.mocked(createOperation).mock.calls[1]).toEqual(vi.mocked(createOperation).mock.calls[0]);
   });
 
   test('renders losses and empty inventory', async () => {

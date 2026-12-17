@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales } from '../src/client/api/client.ts';
+import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/api/client.ts';
 import { sampleDashboard } from './client-fixture.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -9,9 +9,9 @@ test('encodes period and forwards cancellation to fetch', async () => {
   vi.stubGlobal('fetch', fetcher);
   const signal = new AbortController().signal;
   expect(await getDashboard({ from: '2026-12-01', to: '2026-12-07' }, signal)).toEqual(sampleDashboard);
-  expect(fetcher).toHaveBeenCalledWith('/api/dashboard?from=2026-12-01&to=2026-12-07', { signal });
+  expect(fetcher).toHaveBeenCalledWith('/api/dashboard?from=2026-12-01&to=2026-12-07', { signal: expect.any(AbortSignal) });
   await getDashboard();
-  expect(fetcher).toHaveBeenLastCalledWith('/api/dashboard?', { signal: undefined });
+  expect(fetcher).toHaveBeenLastCalledWith('/api/dashboard?', { signal: expect.any(AbortSignal) });
 });
 
 test('posts operations to their respective endpoints and exposes API errors', async () => {
@@ -21,14 +21,26 @@ test('posts operations to their respective endpoints and exposes API errors', as
     .mockResolvedValueOnce({ ok: false, json: async () => ({}) });
   vi.stubGlobal('fetch', fetcher);
   const receipt = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 90000 };
-  expect(await createOperation('receipt', receipt)).toEqual({ id: 4 });
+  const key = '12345678-1234-4234-8234-123456789abc';
+  expect(await createOperation('receipt', receipt, key)).toEqual({ id: 4 });
   expect(fetcher).toHaveBeenCalledWith('/api/receipts', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(receipt)
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify(receipt), signal: expect.any(AbortSignal)
   });
   const sale = { ...receipt, marketplace: 'Ozon' as const, commission: 0, logistics: 0, advertising: 0 };
-  await expect(createOperation('sale', sale)).rejects.toThrow('Недостаточный остаток');
+  await expect(createOperation('sale', sale, key)).rejects.toThrow('Недостаточный остаток');
   expect(fetcher.mock.calls[1][0]).toBe('/api/sales');
   await expect(getDashboard()).rejects.toThrow('Не удалось выполнить запрос');
+});
+
+test('network failures and server errors leave the operation outcome unknown', async () => {
+  const fetcher = vi.fn().mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'failure' }) })
+    .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({}) });
+  vi.stubGlobal('fetch', fetcher);
+  const input = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 };
+  for (let i = 0; i < 3; i++)
+    await expect(createOperation('receipt', input, 'key')).rejects.toBeInstanceOf(OperationOutcomeUnknown);
 });
 
 test('requests individual resources with paging and cancellation', async () => {
@@ -41,9 +53,9 @@ test('requests individual resources with paging and cancellation', async () => {
   await getInventory(period.to, 50, signal);
   await getSaleDetail(7, signal);
   expect(fetcher.mock.calls).toEqual([
-    ['/api/sales?from=2026-12-01&to=2026-12-07&offset=50', { signal }],
-    ['/api/receipts?from=2026-12-01&to=2026-12-07&offset=0', { signal }],
-    ['/api/inventory?to=2026-12-07&offset=50', { signal }],
-    ['/api/sales/7', { signal }]
+    ['/api/sales?from=2026-12-01&to=2026-12-07&offset=50', { signal: expect.any(AbortSignal) }],
+    ['/api/receipts?from=2026-12-01&to=2026-12-07&offset=0', { signal: expect.any(AbortSignal) }],
+    ['/api/inventory?to=2026-12-07&offset=50', { signal: expect.any(AbortSignal) }],
+    ['/api/sales/7', { signal: expect.any(AbortSignal) }]
   ]);
 });

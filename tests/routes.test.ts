@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { buildApp } from '../src/server/app.ts';
 import { DemoSessions } from '../src/server/demo.ts';
 import { addOperation } from '../src/server/operations/operations.ts';
@@ -60,7 +61,7 @@ test('local writes reject foreign and malformed origins, and accept same host', 
       expect((await app.inject({ method: 'POST', url: '/api/receipts', headers: { origin }, payload })).statusCode).toBe(403);
     }
     const accepted = await app.inject({ method: 'POST', url: '/api/receipts',
-      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload });
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'idempotency-key': randomUUID() }, payload });
     expect(accepted.statusCode).toBe(201);
   } finally { await app.close(); db.close(); }
 });
@@ -73,10 +74,27 @@ test('public demo limits requests and rejects cross-origin writes', async () => 
     expect(denied.statusCode).toBe(403);
     let response = await app.inject('/api/products');
     const cookie = response.cookies[0].value;
-    for (let i = 0; i < 180 && response.statusCode !== 429; i++)
+    for (let i = 0; i < 181 && response.statusCode !== 429; i++)
       response = await app.inject({ url: '/api/products', cookies: { expim_demo: cookie } });
     expect(response.statusCode).toBe(429);
+    expect((await app.inject('/health')).statusCode).toBe(200);
+    expect((await app.inject('/api/products')).statusCode).toBe(200);
   } finally { await app.close(); }
+});
+
+test('rejects invalid demo configuration and untrusted local hosts', async () => {
+  await expect(buildApp({ demoOrigin: 'https://example.com/path' })).rejects.toThrow('DEMO_ORIGIN');
+  await expect(buildApp({ demoOrigin: 'null' })).rejects.toThrow('DEMO_ORIGIN');
+  const db = fixture();
+  const app = await buildApp({ database: db });
+  try {
+    expect((await app.inject({ url: '/api/products', headers: { host: 'attacker.example' } })).statusCode).toBe(403);
+    expect((await app.inject({ url: '/api/products', headers: { host: 'localhost:3000' } })).statusCode).toBe(200);
+    const invalid = await app.inject({ method: 'POST', url: '/api/receipts',
+      headers: { 'idempotency-key': randomUUID() },
+      payload: { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100, unexpected: true } });
+    expect(invalid.statusCode).toBe(400);
+  } finally { await app.close(); db.close(); }
 });
 
 test('public demo returns a capacity error for new sessions', async () => {
@@ -92,13 +110,19 @@ test('public demo returns a capacity error for new sessions', async () => {
 test('public demo limits operations per session', async () => {
   const db = fixture();
   const insert = db.prepare('INSERT INTO receipts(product_id,date,quantity,unit_cost) VALUES (1,?,?,?)');
-  for (let i = 0; i < 494; i++) insert.run('2026-12-08', 1, 100);
-  const get = vi.spyOn(DemoSessions.prototype, 'get').mockReturnValue({ id: 'test', db, fresh: false });
+  for (let i = 0; i < 493; i++) insert.run('2026-12-08', 1, 100);
+  const get = vi.spyOn(DemoSessions.prototype, 'get').mockReturnValue({ id: 'test', db });
   const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
   try {
-    const result = await app.inject({ method: 'POST', url: '/api/receipts',
-      headers: { origin: 'https://test.azhukov-dev.ru' },
-      payload: { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 } });
+    const request = { method: 'POST' as const, url: '/api/receipts',
+      headers: { origin: 'https://test.azhukov-dev.ru', 'idempotency-key': randomUUID() },
+      payload: { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 } };
+    const saved = await app.inject(request);
+    expect(saved.statusCode).toBe(201);
+    const replay = await app.inject(request);
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json()).toEqual(saved.json());
+    const result = await app.inject({ ...request, headers: { ...request.headers, 'idempotency-key': randomUUID() } });
     expect(result.statusCode).toBe(429);
     expect(db.prepare('SELECT COUNT(*) AS n FROM receipts').get()!.n).toBe(497);
   } finally { await app.close(); get.mockRestore(); db.close(); }

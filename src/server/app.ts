@@ -4,7 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import staticFiles from '@fastify/static';
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { DemoSessions } from './demo.ts';
+import { DemoSessions, DemoSessionExpiredError } from './demo.ts';
 import { InputError, ConflictError, NotFoundError } from './domain/errors.ts';
 import { operationRoutes } from './operations/routes.ts';
 import { reportRoutes } from './reports/routes.ts';
@@ -14,29 +14,50 @@ declare module 'fastify' {
 }
 type Options = { database?: DatabaseSync; demoOrigin?: string; serveClient?: boolean; logger?: boolean };
 export async function buildApp(options: Options = {}) {
-  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 16384, trustProxy: false });
+  if (options.demoOrigin !== undefined) {
+    const origin = URL.canParse(options.demoOrigin) ? new URL(options.demoOrigin) : undefined;
+    if (!origin || !['http:', 'https:'].includes(origin.protocol) || origin.origin !== options.demoOrigin)
+      throw new Error('DEMO_ORIGIN must be an HTTP(S) origin without a path');
+  }
+  const app = Fastify({
+    logger: options.logger ?? false, bodyLimit: 16384, trustProxy: false,
+    ajv: { customOptions: { removeAdditional: false } }
+  });
   const sessions = options.demoOrigin ? new DemoSessions() : undefined;
   if (!sessions && !options.database) throw new Error('Database is required');
   await app.register(cookie);
-  if (sessions) await app.register(rateLimit, { max: 180, timeWindow: '1 minute' });
+  if (sessions) await app.register(rateLimit, {
+    max: 180, timeWindow: '1 minute',
+    allowList: request => !request.url.startsWith('/api/'),
+    keyGenerator: request => sessions.has(request.cookies.expim_demo)
+      ? 'session:' + request.cookies.expim_demo : 'ip:' + request.ip
+  });
   app.decorateRequest('database', null as unknown as DatabaseSync);
   app.addHook('onRequest', async (request, reply) => {
+    if (!sessions && !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(request.headers.host ?? ''))
+      return reply.code(403).send({ error: 'Недопустимый адрес сервера' });
     if (!request.url.startsWith('/api/')) return;
-    if (sessions && request.method !== 'GET' && request.headers.origin !== options.demoOrigin)
+    const readOnly = request.method === 'GET' || request.method === 'HEAD';
+    if (sessions && !readOnly && request.headers.origin !== options.demoOrigin)
       return reply.code(403).send({ error: 'Недопустимый источник запроса' });
     if (sessions) {
       let session;
-      try { session = sessions.get(request.cookies.expim_demo); }
-      catch { return reply.code(503).send({ error: 'Демо временно заполнено' }); }
+      try { session = sessions.get(request.cookies.expim_demo, readOnly); }
+      catch (error) {
+        if (error instanceof DemoSessionExpiredError) return reply.code(409).send({ error: error.message });
+        return reply.code(503).send({ error: 'Демо временно заполнено' });
+      }
       request.database = session.db;
-      if (request.method === 'POST' && Number(session.db.prepare(
+      const key = request.headers['idempotency-key'];
+      const replay = typeof key === 'string' && session.db.prepare('SELECT 1 FROM operation_requests WHERE request_key = ?').get(key);
+      if (request.method === 'POST' && !replay && Number(session.db.prepare(
         'SELECT (SELECT COUNT(*) FROM receipts) + (SELECT COUNT(*) FROM sales) AS n'
       ).get()!.n) >= 500) return reply.code(429).send({ error: 'Достигнут лимит операций демо' });
-      if (session.fresh) reply.setCookie('expim_demo', session.id, {
+      reply.setCookie('expim_demo', session.id, {
         path: '/', httpOnly: true, sameSite: 'lax', secure: options.demoOrigin!.startsWith('https:'), maxAge: 1800
       });
     } else {
-      if (request.method !== 'GET' && request.headers.origin &&
+      if (!readOnly && request.headers.origin &&
           (!URL.canParse(request.headers.origin) || new URL(request.headers.origin).host !== request.headers.host))
         return reply.code(403).send({ error: 'Недопустимый источник запроса' });
       request.database = options.database!;

@@ -109,6 +109,8 @@ dialog::backdrop { background: #14213a77; }
 dialog .modal-head { position: sticky; top: -24px; z-index: 6; background: #fff; padding: 10px 0; margin: -10px 0 8px; }
 .operation-form, .operation-form label { display: grid; gap: 8px; }
 .operation-form { gap: 14px; }
+.operation-fields { display: grid; gap: 14px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.operation-fields:disabled { opacity: .7; }
 .operation-form label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .select-field { position: relative; display: grid; gap: 7px; min-width: 0; }
 .field-label { color: var(--muted); font-size: 14px; font-weight: 600; }

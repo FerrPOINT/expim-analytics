@@ -3,7 +3,7 @@ import { transaction } from './connection.ts';
 import { allocateFifo } from '../operations/fifo.ts';
 export function seed(db: DatabaseSync) {
   if (db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n !== 0) return;
-  transaction(db, () => {
+  function populate() {
     db.exec(`
       INSERT INTO products VALUES (1,'SKU-A','Товар А'), (2,'SKU-B','Товар Б');
       INSERT INTO marketplace_products VALUES ('Ozon','OZ-A',1),('Wildberries','WB-A',1),
@@ -17,5 +17,7 @@ export function seed(db: DatabaseSync) {
         (3,'commission',24000),(3,'logistics',12000),(3,'advertising',8000);
     `);
     allocateFifo(db);
-  });
+  }
+  if (db.isTransaction) populate();
+  else transaction(db, populate);
 }

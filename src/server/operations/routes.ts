@@ -1,12 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { Type } from '@sinclair/typebox';
 import { ReceiptInput, SaleInput, CreatedSchema } from '../../shared/contracts.ts';
 import { addOperation } from './operations.ts';
 
 export function operationRoutes(app: FastifyInstance) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
-  api.post('/api/receipts', { schema: { body: ReceiptInput, response: { 201: CreatedSchema } } }, async (request, reply) =>
-    reply.code(201).send(addOperation(request.database, 'receipt', request.body)));
-  api.post('/api/sales', { schema: { body: SaleInput, response: { 201: CreatedSchema } } }, async (request, reply) =>
-    reply.code(201).send(addOperation(request.database, 'sale', request.body)));
+  const headers = Type.Object({
+    'idempotency-key': Type.String({ pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' })
+  }, { additionalProperties: true });
+  api.post('/api/receipts', { schema: { headers, body: ReceiptInput, response: { 201: CreatedSchema } } }, async (request, reply) =>
+    reply.code(201).send(addOperation(request.database, 'receipt', request.body, request.headers['idempotency-key'])));
+  api.post('/api/sales', { schema: { headers, body: SaleInput, response: { 201: CreatedSchema } } }, async (request, reply) =>
+    reply.code(201).send(addOperation(request.database, 'sale', request.body, request.headers['idempotency-key'])));
 }

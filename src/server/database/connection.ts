@@ -2,6 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+const operationRequests = readFileSync(new URL('./migrations/002-operation-requests.sql', import.meta.url), 'utf8');
+export const schemaVersion = 2;
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -17,9 +19,16 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
 
 // Initialization is an explicit lifecycle step. Existing prototype databases must
 // match the initial schema before they can be registered as version 1.
-export function initializeDatabase(db: DatabaseSync) {
+export function initializeDatabase(db: DatabaseSync, initializeData?: (db: DatabaseSync) => void) {
   const version = Number(db.prepare('PRAGMA user_version').get()!.user_version);
-  if (version === 1) return false;
+  if (version === schemaVersion) return false;
+  if (version === 1) {
+    transaction(db, () => {
+      db.exec(operationRequests);
+      db.exec('PRAGMA user_version = 2');
+    });
+    return false;
+  }
   if (version !== 0) throw new Error('Unsupported database version');
   const tables = db.prepare("SELECT name, sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
   if (tables.length) {
@@ -32,7 +41,9 @@ export function initializeDatabase(db: DatabaseSync) {
   }
   transaction(db, () => {
     db.exec(schema);
-    db.exec('PRAGMA user_version = 1');
+    db.exec(operationRequests);
+    db.exec('PRAGMA user_version = 2');
+    if (!tables.length) initializeData?.(db);
   });
   return tables.length === 0;
 }

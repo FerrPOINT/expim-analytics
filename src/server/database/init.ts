@@ -7,5 +7,5 @@ const path = resolve(process.env.DATABASE_PATH ?? 'data/expim.sqlite');
 mkdirSync(dirname(path), { recursive: true });
 const db = openDatabase(path);
 try {
-  if (initializeDatabase(db)) seed(db);
+  initializeDatabase(db, seed);
 } finally { db.close(); }

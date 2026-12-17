@@ -8,7 +8,7 @@
 
 ## Запуск
 
-Нужен Node.js 24.15 или новее с модулем `node:sqlite`.
+Нужен Node.js 24.15 или новее в ветке 24 либо Node.js 26+ с модулем `node:sqlite`.
 
 ```sh
 npm ci

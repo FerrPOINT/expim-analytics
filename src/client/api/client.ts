@@ -1,9 +1,18 @@
 import type { Dashboard, Inventory, Page, Period, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? 'Не удалось выполнить запрос');
+  const timeout = AbortSignal.timeout(15000);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  let response: Response;
+  let body: { error?: string } | T;
+  try {
+    response = await fetch(path, { ...init, signal });
+    body = await response.json();
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    throw new Error(timeout.aborted ? 'Сервер не ответил вовремя' : 'Не удалось получить данные с сервера', { cause: error });
+  }
+  if (!response.ok) throw new Error((body as { error?: string })?.error ?? 'Не удалось выполнить запрос');
   return body as T;
 }
 
@@ -28,8 +37,23 @@ export function getInventory(to: string, offset: number, signal: AbortSignal) {
 export function getSaleDetail(id: number, signal: AbortSignal) {
   return request<SaleDetail>('/api/sales/' + id, { signal });
 }
-export function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput) {
-  return request<{ id: number }>(kind === 'receipt' ? '/api/receipts' : '/api/sales', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input)
-  });
+export class OperationOutcomeUnknown extends Error {}
+
+export async function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput, key: string) {
+  let response: Response;
+  let body: { id?: number; error?: string };
+  try {
+    response = await fetch(kind === 'receipt' ? '/api/receipts' : '/api/sales', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      body: JSON.stringify(input), signal: AbortSignal.timeout(15000)
+    });
+    const parsed: unknown = await response.json();
+    body = parsed && typeof parsed === 'object' ? parsed as { id?: number; error?: string } : {};
+  } catch {
+    throw new OperationOutcomeUnknown('Ответ сервера не получен. Повторите проверку той же операции.');
+  }
+  if (response.status >= 500 || response.status === 408 || (response.ok && !Number.isSafeInteger(body.id)))
+    throw new OperationOutcomeUnknown('Результат сохранения неизвестен. Повторите проверку той же операции.');
+  if (!response.ok) throw new Error(body.error ?? 'Не удалось сохранить операцию');
+  return { id: body.id! };
 }

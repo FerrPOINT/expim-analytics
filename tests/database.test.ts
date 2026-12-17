@@ -11,7 +11,7 @@ test('registers an existing matching schema and preserves its data', () => {
     initializeDatabase(db);
     seed(db);
     seed(db);
-    db.exec('PRAGMA user_version = 0');
+    db.exec('DROP TABLE operation_requests; PRAGMA user_version = 0');
     expect(initializeDatabase(db)).toBe(false);
     expect(db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
     expect(db.prepare('PRAGMA foreign_keys').get()!.foreign_keys).toBe(1);
@@ -42,12 +42,40 @@ test('rolls back failed transactions', () => {
   } finally { db.close(); }
 });
 
+test('migrates version 1 without changing existing operations', () => {
+  const db = openDatabase(':memory:');
+  try {
+    initializeDatabase(db);
+    seed(db);
+    db.exec('DROP TABLE operation_requests; PRAGMA user_version = 1');
+    expect(initializeDatabase(db)).toBe(false);
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(2);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM sales').get()!.n).toBe(3);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM operation_requests').get()!.n).toBe(0);
+    expect(initializeDatabase(db)).toBe(false);
+  } finally { db.close(); }
+});
+
+test('initial data and schema roll back together on failure', () => {
+  const db = openDatabase(':memory:');
+  try {
+    expect(() => initializeDatabase(db, connection => {
+      seed(connection);
+      throw new Error('seed failed');
+    })).toThrow('seed failed');
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(0);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get()!.n).toBe(0);
+    expect(initializeDatabase(db, seed)).toBe(true);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM sales').get()!.n).toBe(3);
+  } finally { db.close(); }
+});
+
 test('demo sessions expire, isolate databases and enforce capacity', () => {
   vi.useFakeTimers();
   const sessions = new DemoSessions();
   try {
     const first = sessions.get();
-    expect(sessions.get(first.id).fresh).toBe(false);
+    expect(sessions.get(first.id).id).toBe(first.id);
     first.db.exec("INSERT INTO products VALUES (3,'SKU-C','Товар В')");
     const second = sessions.get();
     expect(second.db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
@@ -55,7 +83,6 @@ test('demo sessions expire, isolate databases and enforce capacity', () => {
     expect(() => sessions.get()).toThrow('Demo capacity reached');
     vi.advanceTimersByTime(30 * 60 * 1000 + 1);
     const fresh = sessions.get(first.id);
-    expect(fresh.fresh).toBe(true);
     expect(fresh.id).not.toBe(first.id);
     expect(fresh.db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
   } finally { sessions.close(); }
