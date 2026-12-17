@@ -2,15 +2,15 @@ import { useCallback } from 'react';
 import type { Sale } from '../../shared/contracts.ts';
 import { getSaleDetail } from '../api/client.ts';
 import { ResourceStatus, useResource } from '../api/useResource.tsx';
-import { categoryName, dateLabel, Icon, Modal, money } from './ui.tsx';
+import { categoryName, dateLabel, Icon, Modal, money, TableScroll } from './ui.tsx';
 
 export function SalesTable({ sales, onSelect }: { sales: Sale[]; onSelect: (id: number) => void }) {
   if (!sales.length) return <p className="empty">Продаж за выбранный период нет.</p>;
-  return <div className="table-scroll"><table><thead><tr><th>Дата</th><th>Товар</th><th>Площадка</th><th>Кол-во</th><th>Выручка</th><th>Себестоимость</th><th><span className="sr-only">Детали</span></th></tr></thead>
+  return <TableScroll label="Таблица продаж"><table><thead><tr><th>Дата</th><th>Товар</th><th>Площадка</th><th>Кол-во</th><th>Выручка</th><th>Себестоимость</th><th><span className="sr-only">Детали</span></th></tr></thead>
     <tbody>{sales.map(s => <tr key={s.id}><td>{dateLabel(s.date)}</td><td><strong>{s.product}</strong></td>
       <td><span className={'badge ' + (s.marketplace === 'Ozon' ? 'ozon' : 'wb')}>{s.marketplace}</span></td>
       <td>{s.quantity}</td><td>{money(s.revenue)}</td><td>{money(s.cogs)}</td>
-      <td><button className="text-button" onClick={() => onSelect(s.id)}>Детали <Icon name="arrow"/></button></td></tr>)}</tbody></table></div>;
+      <td><button className="text-button" onClick={() => onSelect(s.id)}>Детали <Icon name="arrow"/></button></td></tr>)}</tbody></table></TableScroll>;
 }
 export function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
   const detail = useResource(useCallback(signal => getSaleDetail(id, signal), [id]));

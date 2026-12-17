@@ -123,8 +123,10 @@ describe('analytics interface', () => {
     await screen.findByText('1 610 ₽');
     await user.click(screen.getByRole('button', { name: 'Добавить операцию' }));
     const dialog = screen.getByRole('dialog');
-    await user.selectOptions(within(dialog).getByLabelText('Тип операции'), 'sale');
-    await user.selectOptions(within(dialog).getByLabelText('Маркетплейс'), 'Wildberries');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Тип операции' }));
+    await user.click(within(dialog).getByRole('option', { name: 'Продажа' }));
+    await user.click(within(dialog).getByRole('combobox', { name: 'Маркетплейс' }));
+    await user.click(within(dialog).getByRole('option', { name: 'Wildberries' }));
     await user.type(within(dialog).getByLabelText('Цена за единицу, ₽'), '1500');
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить операцию' }));
     await within(dialog).findByRole('alert');
@@ -221,7 +223,8 @@ describe('analytics interface', () => {
     await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
       { from: '2026-12-01', to: '2026-12-07' }, 0, expect.any(AbortSignal), { productId: 1 }
     ));
-    await user.selectOptions(screen.getByLabelText('Площадка'), 'Ozon');
+    await user.click(screen.getByRole('combobox', { name: 'Площадка' }));
+    await user.click(screen.getByRole('option', { name: 'Ozon' }));
     await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
       expect.any(Object), 0, expect.any(AbortSignal), { productId: 1, marketplace: 'Ozon' }
     ));

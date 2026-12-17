@@ -20,13 +20,16 @@ export function App() {
   const [period, setPeriod] = useState<Required<Period>>({ from: '', to: '' });
   const [draft, setDraft] = useState<Required<Period>>({ from: '', to: '' });
   const [error, setError] = useState('');
+  const [periodError, setPeriodError] = useState('');
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<'operation' | number | null>(null);
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
   const [salesFilter, setSalesFilter] = useState<SalesFilter>({});
   const requestId = useRef(0);
+  const lastRequest = useRef<Required<Period> | undefined>(undefined);
   async function load(next?: Required<Period>) {
+    lastRequest.current = next;
     const id = ++requestId.current;
     setLoading(true);
     try {
@@ -44,7 +47,8 @@ export function App() {
   useEffect(() => { void load(); return () => { requestId.current++; }; }, []);
   function apply(event: FormEvent) {
     event.preventDefault(); setNotice('');
-    if (draft.from > draft.to) { setError('Начало периода позже окончания'); return; }
+    if (draft.from > draft.to) { setPeriodError('Начало периода позже окончания'); return; }
+    setPeriodError('');
     void load(draft);
   }
   function drill(filter: SalesFilter) {
@@ -72,11 +76,12 @@ export function App() {
         <div className="page-heading"><span className="eyebrow">УПРАВЛЕНЧЕСКАЯ АНАЛИТИКА</span>
           <h1>{views[view].title}</h1><p>{views[view].description}</p></div>
         <form className="period" onSubmit={apply}><Icon name="calendar"/>
-          <label>С <input type="date" required value={draft.from} onChange={e => setDraft({ ...draft, from: e.target.value })}/></label>
-          <span>—</span><label>По <input type="date" required value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })}/></label>
+          <label>С <input type="date" required value={draft.from} aria-invalid={!!periodError} onChange={e => { setPeriodError(''); setDraft({ ...draft, from: e.target.value }); }}/></label>
+          <span>—</span><label>По <input type="date" required value={draft.to} aria-invalid={!!periodError} onChange={e => { setPeriodError(''); setDraft({ ...draft, to: e.target.value }); }}/></label>
           <button className="secondary" disabled={loading}>Применить</button>
         </form>
-        {error && <div className="error" role="alert">{error} <button className="text-button" onClick={() => void load(period.from ? period : undefined)}>Повторить</button></div>}
+        {periodError && <div className="error" role="alert">{periodError}</div>}
+        {error && <div className="error" role="alert">{error}{data && ' Показаны предыдущие данные.'} <button className="text-button" onClick={() => void load(lastRequest.current)}>Повторить</button></div>}
         {notice && <div className="notice" role="status">{notice}</div>}
         {!data && loading && <p className="empty" role="status">Загрузка отчёта…</p>}
         {data && <div className="view" aria-busy={loading}>

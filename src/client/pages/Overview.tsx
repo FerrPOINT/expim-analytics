@@ -1,5 +1,5 @@
 import type { Dashboard, SalesFilter } from '../../shared/contracts.ts';
-import { categoryName, Icon, money, percent } from '../components/ui.tsx';
+import { categoryName, Icon, money, percent, TableScroll } from '../components/ui.tsx';
 import { SalesTable } from '../components/SalesTable.tsx';
 
 export function Overview({ data, onSale, onDrill }: { data: Dashboard; onSale: (id: number) => void; onDrill: (filter: SalesFilter) => void }) {
@@ -46,9 +46,9 @@ export function Overview({ data, onSale, onDrill }: { data: Dashboard; onSale: (
       </section>
     </div>
     <section className="panel"><div className="section-heading"><div><span className="eyebrow">КАНАЛЫ ПРОДАЖ</span><h2>Маркетплейсы</h2></div></div>
-      <div className="table-scroll"><table><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr></thead>
+      <TableScroll label="Таблица маркетплейсов"><table><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr></thead>
         <tbody>{data.byMarketplace.map(p => <tr key={p.name}><td><button className={'badge ' + (p.name === 'Ozon' ? 'ozon' : 'wb')} onClick={() => onDrill({ marketplace: p.name })}>{p.name}</button></td>
-          <td>{money(p.revenue)}</td><td>{money(p.expenses)}</td><td><strong>{money(p.profit)}</strong></td><td>{percent(p.margin)}</td></tr>)}</tbody></table></div>
+          <td>{money(p.revenue)}</td><td>{money(p.expenses)}</td><td><strong>{money(p.profit)}</strong></td><td>{percent(p.margin)}</td></tr>)}</tbody></table></TableScroll>
     </section>
     <section className="panel"><div className="section-heading"><div><span className="eyebrow">ЖУРНАЛ</span><h2>Продажи</h2></div>
       <button className="secondary" onClick={() => onDrill({})}>Все операции <Icon name="arrow"/></button></div>
