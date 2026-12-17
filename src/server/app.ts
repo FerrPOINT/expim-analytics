@@ -8,19 +8,21 @@ import { DemoSessions, DemoSessionExpiredError } from './demo.ts';
 import { InputError, ConflictError, NotFoundError } from './domain/errors.ts';
 import { operationRoutes } from './operations/routes.ts';
 import { reportRoutes } from './reports/routes.ts';
+import { protectApplication, type OperatorAccess } from './access.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { database: DatabaseSync }
 }
-type Options = { database?: DatabaseSync; demoOrigin?: string; exampleData?: boolean; serveClient?: boolean; logger?: boolean };
+type Options = { database?: DatabaseSync; demoOrigin?: string; access?: OperatorAccess; exampleData?: boolean; serveClient?: boolean; logger?: boolean };
 export async function buildApp(options: Options = {}) {
+  if (options.access && (options.demoOrigin || options.exampleData)) throw new Error('Operator access cannot be combined with demo data');
   if (options.demoOrigin !== undefined) {
     const origin = URL.canParse(options.demoOrigin) ? new URL(options.demoOrigin) : undefined;
     if (!origin || !['http:', 'https:'].includes(origin.protocol) || origin.origin !== options.demoOrigin)
       throw new Error('DEMO_ORIGIN must be an HTTP(S) origin without a path');
   }
   const app = Fastify({
-    logger: options.logger ?? false, bodyLimit: 16384, trustProxy: false,
+    logger: options.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, bodyLimit: 16384, trustProxy: false,
     ajv: { customOptions: { removeAdditional: false } }
   });
   const sessions = options.demoOrigin ? new DemoSessions() : undefined;
@@ -32,9 +34,13 @@ export async function buildApp(options: Options = {}) {
     keyGenerator: request => sessions.has(request.cookies.expim_demo)
       ? 'session:' + request.cookies.expim_demo : 'ip:' + request.ip
   });
+  if (options.access) {
+    await app.register(rateLimit, { global: false, max: 10, timeWindow: '1 minute' });
+    protectApplication(app, options.access, app.createRateLimit());
+  }
   app.decorateRequest('database', null as unknown as DatabaseSync);
   app.addHook('onRequest', async (request, reply) => {
-    if (!sessions && !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(request.headers.host ?? ''))
+    if (!sessions && !options.access && !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(request.headers.host ?? ''))
       return reply.code(403).send({ error: 'Недопустимый адрес сервера' });
     if (!request.url.startsWith('/api/')) return;
     const readOnly = request.method === 'GET' || request.method === 'HEAD';
@@ -57,7 +63,7 @@ export async function buildApp(options: Options = {}) {
         path: '/', httpOnly: true, sameSite: 'lax', secure: options.demoOrigin!.startsWith('https:'), maxAge: 1800
       });
     } else {
-      if (!readOnly && request.headers.origin &&
+      if (!options.access && !readOnly && request.headers.origin &&
           (!URL.canParse(request.headers.origin) || new URL(request.headers.origin).host !== request.headers.host))
         return reply.code(403).send({ error: 'Недопустимый источник запроса' });
       request.database = options.database!;
@@ -75,9 +81,9 @@ export async function buildApp(options: Options = {}) {
     return reply.code(500).send({ error: 'Внутренняя ошибка сервера' });
   });
   reportRoutes(app, !!sessions || !!options.exampleData);
-  operationRoutes(app);
+  operationRoutes(app, options.access?.username);
   app.get('/health', async () => ({ status: 'ok', revision: process.env.APP_REVISION ?? 'local' }));
-  if (options.serveClient) await app.register(staticFiles, { root: resolve('dist/client'), prefix: '/' });
+  if (options.serveClient) await app.register(staticFiles, { root: resolve('dist/client'), prefix: '/', cacheControl: !options.access });
   app.addHook('onClose', async () => { sessions?.close(); });
   return app;
 }

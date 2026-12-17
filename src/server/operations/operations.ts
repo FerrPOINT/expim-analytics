@@ -9,7 +9,7 @@ function integer(value: unknown, min: number, max: number, label: string): numbe
     throw new InputError(`Некорректное поле: ${label}`);
   return value;
 }
-export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: Record<string, unknown>, requestKey?: string) {
+export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: Record<string, unknown>, requestKey?: string, actor?: string) {
   const product = integer(input.productId, 1, 2147483647, 'товар');
   if (!db.prepare('SELECT id FROM products WHERE id = ?').get(product)) throw new NotFoundError('Товар не найден');
   const date = validDate(input.date);
@@ -34,5 +34,5 @@ export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: 
     }
     allocateFifo(db, product);
     return id;
-  });
+  }, actor ? { actor, operation: kind } : undefined);
 }

@@ -1,0 +1,57 @@
+name: expim-analytics-production
+services:
+  initialize:
+    image: expim-analytics:${EXPIM_REVISION:?Set EXPIM_REVISION}
+    command: ["node", "src/server/database/init.ts"]
+    environment:
+      DATABASE_PATH: /app/data/expim.sqlite
+    network_mode: none
+    read_only: true
+    volumes:
+      - data:/app/data
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+  app:
+    image: expim-analytics:${EXPIM_REVISION:?Set EXPIM_REVISION}
+    depends_on:
+      initialize:
+        condition: service_completed_successfully
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${EXPIM_PORT:?Set EXPIM_PORT}:3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_PATH: /app/data/expim.sqlite
+      APP_ORIGIN: ${EXPIM_ORIGIN:?Set EXPIM_ORIGIN}
+      OPERATOR_USER: ${EXPIM_OPERATOR:?Set EXPIM_OPERATOR}
+      OPERATOR_PASSWORD_FILE: /run/secrets/operator_password
+    secrets:
+      - operator_password
+    volumes:
+      - data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+volumes:
+  data:
+secrets:
+  operator_password:
+    file: ${EXPIM_PASSWORD_FILE:?Set EXPIM_PASSWORD_FILE}

@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { transaction } from '../database/connection.ts';
 import { ConflictError } from '../domain/errors.ts';
 
-export function withRequest(db: DatabaseSync, key: string | undefined, values: unknown[], create: () => number) {
+export type AuditContext = { actor: string; operation: 'product' | 'receipt' | 'sale' };
+
+export function withRequest(db: DatabaseSync, key: string | undefined, values: unknown[], create: () => number, audit?: AuditContext) {
   const fingerprint = createHash('sha256').update(JSON.stringify(values)).digest('hex');
   return transaction(db, () => {
     if (key) {
@@ -17,6 +19,11 @@ export function withRequest(db: DatabaseSync, key: string | undefined, values: u
     const id = create();
     if (key) db.prepare('INSERT INTO operation_requests(request_key, fingerprint, operation_id) VALUES (?,?,?)')
       .run(key, fingerprint, id);
+    if (audit) {
+      if (!key) throw new Error('Audit requires an idempotency key');
+      db.prepare('INSERT INTO audit_events(actor, operation, record_id, request_key) VALUES (?,?,?,?)')
+        .run(audit.actor, audit.operation, id, key);
+    }
     return { id };
   });
 }

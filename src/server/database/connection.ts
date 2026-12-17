@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const operationRequests = readFileSync(new URL('./migrations/002-operation-requests.sql', import.meta.url), 'utf8');
-export const schemaVersion = 2;
+const audit = readFileSync(new URL('./migrations/003-audit-and-report-indexes.sql', import.meta.url), 'utf8');
+export const schemaVersion = 3;
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -22,10 +23,11 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
 export function initializeDatabase(db: DatabaseSync, initializeData?: (db: DatabaseSync) => void) {
   const version = Number(db.prepare('PRAGMA user_version').get()!.user_version);
   if (version === schemaVersion) return false;
-  if (version === 1) {
+  if (version === 1 || version === 2) {
     transaction(db, () => {
-      db.exec(operationRequests);
-      db.exec('PRAGMA user_version = 2');
+      if (version === 1) db.exec(operationRequests);
+      db.exec(audit);
+      db.exec('PRAGMA user_version = 3');
     });
     return false;
   }
@@ -42,7 +44,8 @@ export function initializeDatabase(db: DatabaseSync, initializeData?: (db: Datab
   transaction(db, () => {
     db.exec(schema);
     db.exec(operationRequests);
-    db.exec('PRAGMA user_version = 2');
+    db.exec(audit);
+    db.exec('PRAGMA user_version = 3');
     if (!tables.length) initializeData?.(db);
   });
   return tables.length === 0;

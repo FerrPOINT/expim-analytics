@@ -3,7 +3,7 @@ import type { ProductInput } from '../../shared/contracts.ts';
 import { ConflictError, InputError } from '../domain/errors.ts';
 import { withRequest } from '../operations/requests.ts';
 
-export function addProduct(db: DatabaseSync, input: ProductInput, key: string) {
+export function addProduct(db: DatabaseSync, input: ProductInput, key: string, actor?: string) {
   const sku = input.sku.trim();
   const name = input.name.trim();
   const mappings = [
@@ -23,5 +23,5 @@ export function addProduct(db: DatabaseSync, input: ProductInput, key: string) {
     const insert = db.prepare('INSERT INTO marketplace_products(marketplace, external_id, product_id) VALUES (?, ?, ?)');
     for (const [marketplace, id] of mappings) if (id) insert.run(marketplace, id, productId);
     return productId;
-  });
+  }, actor ? { actor, operation: 'product' } : undefined);
 }
