@@ -10,6 +10,9 @@ test('HTTP validation, writes, report and conflict', async () => {
     const initial = await app.inject({ url: '/api/dashboard?from=2026-12-01&to=2026-12-31' });
     assert.equal(initial.statusCode, 200);
     assert.equal(initial.json().totals.profit, 161000);
+    const detail = await app.inject({ url: '/api/sales/1' });
+    assert.equal(detail.statusCode, 200);
+    assert.equal(detail.json().allocations.reduce((sum: number, a: { amount: number }) => sum + a.amount, 0), 180000);
     const invalid = await app.inject({ method: 'POST', url: '/api/receipts', payload: { quantity: -1 } });
     assert.equal(invalid.statusCode, 400);
     const receipt = await app.inject({ method: 'POST', url: '/api/receipts',
