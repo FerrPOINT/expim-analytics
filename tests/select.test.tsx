@@ -88,3 +88,21 @@ test('supports space, bounded arrows, and unmatched or modified typing', async (
   await user.keyboard('{End}{Escape}z{Control>}a{/Control}');
   expect(screen.queryByRole('listbox')).toBeNull();
 });
+
+test('repositions an open menu when the viewport changes', async () => {
+  const user = userEvent.setup();
+  let top = 100;
+  const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+    top, bottom: top + 42, left: 0, right: 200, width: 200, height: 42, x: 0, y: top, toJSON: () => ({})
+  }));
+  try {
+    render(<Example/>);
+    await user.click(screen.getByRole('combobox'));
+    expect(screen.getByRole('listbox').classList.contains('above')).toBe(false);
+    top = window.innerHeight - 50;
+    fireEvent(window, new Event('resize'));
+    expect(screen.getByRole('listbox').classList.contains('above')).toBe(true);
+    await user.click(screen.getByRole('option', { name: 'Бета' }));
+    expect(screen.getByRole('combobox').textContent).toContain('Бета');
+  } finally { bounds.mockRestore(); }
+});

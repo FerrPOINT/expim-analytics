@@ -2,6 +2,19 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 
 type Option = { value: string; label: string };
 
+function measureMenu(trigger: HTMLButtonElement, count: number) {
+  const rect = trigger.getBoundingClientRect();
+  const dialog = trigger.closest('dialog');
+  const bounds = dialog?.getBoundingClientRect();
+  const header = dialog?.querySelector('.modal-head')?.getBoundingClientRect();
+  const top = Math.max(0, bounds?.top ?? 0, header?.bottom ?? 0);
+  const bottom = Math.min(window.innerHeight, bounds?.bottom ?? window.innerHeight);
+  const below = bottom - rect.bottom - 8;
+  const above = rect.top - top - 8;
+  const flip = below < Math.min(count * 40 + 12, 240) && above > below;
+  return { above: flip, height: Math.max(40, Math.min(240, flip ? above : below)) };
+}
+
 export function Select({ label, value, options, onChange, disabled = false }: {
   label: string; value: string; options: Option[]; onChange: (value: string) => void; disabled?: boolean;
 }) {
@@ -16,16 +29,7 @@ export function Select({ label, value, options, onChange, disabled = false }: {
 
   function show() {
     if (disabled || !options.length) return;
-    const rect = trigger.current!.getBoundingClientRect();
-    const dialogElement = root.current?.closest('dialog');
-    const dialog = dialogElement?.getBoundingClientRect();
-    const header = dialogElement?.querySelector('.modal-head')?.getBoundingClientRect();
-    const top = Math.max(0, dialog?.top ?? 0, header?.bottom ?? 0);
-    const bottom = Math.min(window.innerHeight, dialog?.bottom ?? window.innerHeight);
-    const below = bottom - rect.bottom - 8;
-    const above = rect.top - top - 8;
-    const flip = below < Math.min(options.length * 38 + 12, 220) && above > below;
-    setPlacement({ above: flip, height: Math.max(48, Math.min(220, flip ? above : below)) });
+    setPlacement(measureMenu(trigger.current!, options.length));
     setActive(Math.max(0, selected));
     setOpen(true);
   }
@@ -40,9 +44,20 @@ export function Select({ label, value, options, onChange, disabled = false }: {
     const closeOutside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
+    const reposition = (event: Event) => {
+      if (!trigger.current || (event.target instanceof Node && root.current?.querySelector('[role="listbox"]')?.contains(event.target))) return;
+      const next = measureMenu(trigger.current, options.length);
+      setPlacement(previous => previous.above === next.above && previous.height === next.height ? previous : next);
+    };
     document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, [open]);
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [open, options.length]);
   function keyDown(event: KeyboardEvent<HTMLButtonElement>) {
     if (event.key === 'Escape' && open) {
       event.preventDefault(); event.stopPropagation(); setOpen(false); return;
@@ -88,8 +103,9 @@ export function Select({ label, value, options, onChange, disabled = false }: {
       menu.scrollTop = option.offsetTop + option.offsetHeight - menu.clientHeight;
   }, [active, id, open]);
 
-  return <div className="select-field" ref={root}>
+  return <div className={'select-field' + (open ? ' is-open' : '')} ref={root}>
     <label className="field-label" id={id + '-label'} htmlFor={id + '-trigger'}>{label}</label>
+    <div className="select-control">
     <button ref={trigger} id={id + '-trigger'} type="button" className={'select-trigger' + (open ? ' is-open' : '')}
       role="combobox" aria-labelledby={id + '-label'} aria-expanded={open} aria-haspopup="listbox"
       aria-controls={open ? id + '-list' : undefined} aria-activedescendant={open ? id + '-option-' + active : undefined}
@@ -103,8 +119,11 @@ export function Select({ label, value, options, onChange, disabled = false }: {
       {options.map((option, index) => <div key={option.value} id={id + '-option-' + index} role="option"
         aria-selected={option.value === value} className={'select-option' + (index === active ? ' active' : '')}
         onMouseDown={event => event.preventDefault()} onMouseMove={() => setActive(index)} onClick={() => choose(index)}>
-        <span>{option.label}</span><span className="select-check" aria-hidden="true">{option.value === value ? '✓' : ''}</span>
+        <span>{option.label}</span><svg className="select-check" viewBox="0 0 20 20" aria-hidden="true">
+          {option.value === value && <path d="m4 10 4 4 8-8"/>}
+        </svg>
       </div>)}
     </div>}
+    </div>
   </div>;
 }

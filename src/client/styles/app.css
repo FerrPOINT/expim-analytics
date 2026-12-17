@@ -114,18 +114,23 @@ dialog .modal-head { position: sticky; top: -24px; z-index: 6; background: #fff;
 .operation-fields:disabled { opacity: .7; }
 .operation-form label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .select-field { position: relative; display: grid; gap: 7px; min-width: 0; }
+.select-field.is-open { z-index: 4; }
+.select-control { position: relative; min-width: 0; }
 .field-label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid var(--control-line); border-radius: 8px; background: #fff; color: var(--ink); text-align: left; }
 .select-trigger:hover, .select-trigger.is-open { border-color: var(--accent); }
+.select-trigger.is-open { box-shadow: 0 0 0 3px #167e781c; }
 .select-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select-trigger svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.select-trigger svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.select-trigger.is-open svg { stroke: var(--accent); }
 .select-trigger.is-open svg { transform: rotate(180deg); }
-.select-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px; background: #fff; border: 1px solid var(--control-line); border-radius: 9px; box-shadow: 0 8px 24px #17283c26; }
-.select-menu.above { top: auto; bottom: 46px; }
-.select-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; padding: 7px 10px; border-radius: 5px; cursor: pointer; color: var(--ink); overflow-wrap: anywhere; }
-.select-option.active { background: var(--surface-hover); }
-.select-option[aria-selected="true"] { color: #11675f; font-weight: 650; }
-.select-check { color: var(--accent); }
+.select-menu { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; right: 0; overflow-y: auto; overscroll-behavior: contain; padding: 5px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 10px #17283c14, 0 12px 28px #17283c24; scrollbar-color: #b7c5d4 transparent; }
+.select-menu.above { top: auto; bottom: calc(100% + 6px); }
+.select-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 8px 11px; border-radius: 6px; cursor: pointer; color: var(--ink); font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.select-option.active { background: #f0f4f8; }
+.select-option[aria-selected="true"] { color: #11675f; background: var(--surface-hover); font-weight: 650; }
+.select-option[aria-selected="true"].active { background: #dff3ed; }
+.select-check { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 dialog p { line-height: 1.5; margin: 6px 0; }
 dialog h3 { margin: 16px 0 5px; font-size: 15px; }
@@ -178,7 +183,7 @@ dialog h3 { margin: 16px 0 5px; font-size: 15px; }
 }
 .pagination { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: 1rem; color: var(--muted, #64748b); font-size: .875rem; }
 .sales-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-bottom: 1rem; }
-.sales-filters .select-field { min-width: min(160px, 100%); }
+.sales-filters .select-field { flex: 0 1 220px; min-width: min(160px, 100%); }
 .sales-filters .select-trigger { min-height: 42px; }
 button.badge { cursor: pointer; border: 0; }
 .text-button:hover, .icon-button:hover { background: var(--surface-hover); border-radius: 6px; }
