@@ -111,7 +111,10 @@ export function App() {
   }
   return <div className="shell">
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark">E</div><div><strong>EXPIM</strong><small>Business analytics</small></div></div>
+      <a className="brand" href={routeHash('overview')} aria-label="EXPIM — перейти к обзору"
+        onClick={event => follow(event, 'overview')}>
+        <span className="brand-mark" aria-hidden="true">E</span><span><strong>EXPIM</strong><small>Business analytics</small></span>
+      </a>
       <div className="nav-heading">РАБОЧЕЕ ПРОСТРАНСТВО</div>
       <nav aria-label="Основная навигация">{(Object.keys(views) as View[]).map(key =>
         <a key={key} href={routeHash(key)} className={'nav-item ' + (view === key ? 'active' : '')} aria-current={view === key ? 'page' : undefined}

@@ -43,6 +43,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('analytics interface', () => {
+  test('returns to the overview from the brand link while preserving the report period', async () => {
+    window.history.replaceState(null, '', '/?from=2026-12-01&to=2026-12-07#inventory');
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByRole('heading', { name: 'Товарные остатки' });
+    const brand = screen.getByRole('link', { name: 'EXPIM — перейти к обзору' });
+    expect(brand.getAttribute('href')).toBe('#overview');
+    await user.click(brand);
+    await screen.findByRole('heading', { name: 'Управленческий обзор' });
+    expect(window.location.hash).toBe('#overview');
+    expect(window.location.search).toBe('?from=2026-12-01&to=2026-12-07');
+  });
   test('starts with an empty local catalog and accepts a real product', async () => {
     const empty = report();
     empty.dataMode = 'local'; empty.byProduct = []; empty.byMarketplace = [];
