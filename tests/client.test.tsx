@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { App } from '../src/client/App.tsx';
+import { dateLabel, money, percent } from '../src/client/components/ui.tsx';
+import { sampleDashboard } from './client-fixture.ts';
+import { createOperation, getDashboard } from '../src/client/api/client.ts';
+
+vi.mock('../src/client/api/client.ts', () => ({
+  getDashboard: vi.fn(), createOperation: vi.fn()
+}));
+
+function report(from?: string, to?: string) {
+  const data = structuredClone(sampleDashboard);
+  if (from && to) {
+    const zero = { revenue: 0, cogs: 0, expenses: 0, profit: 0, margin: null, quantity: 0 };
+    data.totals = zero;
+    data.byProduct = data.byProduct.map(p => ({ id: p.id, name: p.name, ...zero }));
+    data.byMarketplace = data.byMarketplace.map(p => ({ name: p.name, ...zero }));
+    data.sales = []; data.receipts = []; data.stock = []; data.lots = [];
+    data.details = []; data.saleExpenses = []; data.expenseCategories = [];
+  }
+  return data;
+}
+
+beforeEach(() => {
+  // jsdom does not implement the native dialog methods.
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  vi.mocked(getDashboard).mockReset();
+  vi.mocked(createOperation).mockReset();
+  vi.mocked(getDashboard).mockResolvedValue(report());
+});
+afterEach(cleanup);
+
+describe('analytics interface', () => {
+  test('formats money, margin and dates', () => {
+    expect(money(125050)).toContain('1 250,50');
+    expect(money(-100)).toContain('-1');
+    expect(percent(null)).toBe('—');
+    expect(percent(23.333)).toBe('23,3%');
+    expect(dateLabel('2026-12-05')).toBe('05.12.2026');
+  });
+
+  test('shows totals, sale allocations, journal and inventory', async () => {
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    expect(screen.getByText('6 900 ₽')).toBeTruthy();
+    await user.click(screen.getAllByRole('button', { name: 'Детали' })[2]);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Себестоимость FIFO')).toBeTruthy();
+    expect(within(dialog).getByText(/Партия №1/)).toBeTruthy();
+    expect(within(dialog).getByText(/Партия №2/)).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
+    await user.click(screen.getByRole('button', { name: 'Все операции' }));
+    expect(screen.getByRole('heading', { name: 'Журнал операций' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Поступления' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Остатки' }));
+    expect(screen.getByRole('heading', { name: /Остатки на/ })).toBeTruthy();
+    expect(screen.getByText('№3')).toBeTruthy();
+  });
+
+  test('validates period and displays empty results', async () => {
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    fireEvent.change(screen.getByLabelText('С', { exact: true }), { target: { value: '2027-01-01' } });
+    await user.click(screen.getByRole('button', { name: 'Применить' }));
+    expect(screen.getByRole('alert').textContent).toContain('Начало периода позже окончания');
+    fireEvent.change(screen.getByLabelText('По', { exact: true }), { target: { value: '2027-01-31' } });
+    vi.mocked(getDashboard).mockResolvedValue(report('2027-01-01', '2027-01-31'));
+    await user.click(screen.getByRole('button', { name: 'Применить' }));
+    await screen.findByText('Продаж за выбранный период нет.');
+    expect(getDashboard).toHaveBeenLastCalledWith({ from: '2027-01-01', to: '2027-01-31' });
+    await user.click(screen.getByRole('button', { name: 'Операции' }));
+    expect(screen.getByText('Поступлений за выбранный период нет.')).toBeTruthy();
+  });
+
+  test('shows loading and handles initial failure and retry', async () => {
+    let reject!: (reason: Error) => void;
+    vi.mocked(getDashboard).mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+    const user = userEvent.setup();
+    render(<App/>);
+    expect(screen.getByText('Загрузка отчёта…')).toBeTruthy();
+    reject(new Error('Нет соединения'));
+    await screen.findByRole('alert');
+    expect(screen.getByRole('alert').textContent).toContain('Нет соединения');
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    await screen.findByText('1 610 ₽');
+  });
+
+  test('creates a receipt and refreshes the report', async () => {
+    const user = userEvent.setup();
+    vi.mocked(createOperation).mockResolvedValue({ id: 4 });
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Добавить операцию' }));
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Цена за единицу, ₽'), '900');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить операцию' }));
+    await screen.findByText('Операция сохранена. Показатели пересчитаны.');
+    expect(createOperation).toHaveBeenCalledWith('receipt', {
+      productId: 1, date: '2026-12-07', quantity: 1, unitAmount: 90000
+    });
+    expect(getDashboard).toHaveBeenCalledTimes(2);
+  });
+
+  test('keeps sale form open on conflict and allows closing', async () => {
+    const user = userEvent.setup();
+    vi.mocked(createOperation).mockRejectedValue(new Error('Недостаточный остаток'));
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Добавить операцию' }));
+    const dialog = screen.getByRole('dialog');
+    await user.selectOptions(within(dialog).getByLabelText('Тип операции'), 'sale');
+    await user.selectOptions(within(dialog).getByLabelText('Маркетплейс'), 'Wildberries');
+    await user.type(within(dialog).getByLabelText('Цена за единицу, ₽'), '1500');
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить операцию' }));
+    await within(dialog).findByRole('alert');
+    expect(createOperation).toHaveBeenCalledWith('sale', expect.objectContaining({
+      marketplace: 'Wildberries', unitAmount: 150000, commission: 0, logistics: 0, advertising: 0
+    }));
+    await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('renders losses and empty inventory', async () => {
+    const data = report('0001-01-01', '0001-01-02');
+    data.totals.profit = -10000;
+    data.byProduct[0].profit = -10000;
+    vi.mocked(getDashboard).mockResolvedValue(data);
+    const user = userEvent.setup();
+    render(<App/>);
+    expect(await screen.findAllByText(/-100 ₽/)).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Остатки' }));
+    expect(screen.getByText('На выбранную дату остатков нет.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText('Загрузка отчёта…')).toBeNull());
+  });
+
+  test('reports a saved operation accurately when refresh fails and retries', async () => {
+    const user = userEvent.setup();
+    vi.mocked(createOperation).mockResolvedValue({ id: 4 });
+    vi.mocked(getDashboard).mockResolvedValueOnce(report()).mockRejectedValueOnce(new Error('Сеть недоступна'));
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Добавить операцию' }));
+    await user.type(screen.getByLabelText('Цена за единицу, ₽'), '900');
+    await user.click(screen.getByRole('button', { name: 'Сохранить операцию' }));
+    await screen.findByText('Операция сохранена. Не удалось обновить отчёт.');
+    expect(screen.getByRole('alert').textContent).toContain('Сеть недоступна');
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(createOperation).toHaveBeenCalledTimes(1);
+  });
+
+  test('ignores a stale response and handles non-Error failures', async () => {
+    let finish!: (value: ReturnType<typeof report>) => void;
+    vi.mocked(getDashboard).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(report());
+    render(<StrictMode><App/></StrictMode>);
+    await screen.findByText('1 610 ₽');
+    const stale = report();
+    stale.totals.profit = 99999;
+    await act(async () => finish(stale));
+    expect(screen.queryByText('999,99 ₽')).toBeNull();
+    cleanup();
+    vi.mocked(getDashboard).mockRejectedValueOnce('offline');
+    render(<App/>);
+    await screen.findByText('Не удалось загрузить отчёт');
+  });
+});

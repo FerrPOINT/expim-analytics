@@ -1,0 +1,88 @@
+import { expect, test, vi } from 'vitest';
+import { buildApp } from '../src/server/app.ts';
+import { DemoSessions } from '../src/server/demo.ts';
+import { fixture } from './fixture.ts';
+
+test('reports expose paginated, dated and detailed results', async () => {
+  const db = fixture();
+  const app = await buildApp({ database: db });
+  try {
+    const products = await app.inject('/api/products');
+    expect(products.json()).toHaveLength(2);
+    const receipts = await app.inject('/api/receipts?from=2026-12-03&to=2026-12-04&limit=1&offset=1');
+    expect(receipts.json().total).toBe(2);
+    expect(receipts.json().items[0].id).toBe(2);
+    const inventory = await app.inject('/api/inventory?to=2026-12-05');
+    expect(inventory.json().stock[0].quantity).toBe(2);
+    expect(inventory.json().lots.length).toBeGreaterThan(0);
+    expect((await app.inject('/api/inventory?to=2026-02-31')).statusCode).toBe(400);
+    expect((await app.inject('/api/sales?limit=101')).statusCode).toBe(400);
+    expect((await app.inject('/api/sales/999')).statusCode).toBe(404);
+    expect((await app.inject('/health')).json().status).toBe('ok');
+  } finally { await app.close(); db.close(); }
+});
+
+test('local writes reject foreign and malformed origins, and accept same host', async () => {
+  const db = fixture();
+  const app = await buildApp({ database: db });
+  const payload = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 10000 };
+  try {
+    for (const origin of ['null', 'https://other.example']) {
+      expect((await app.inject({ method: 'POST', url: '/api/receipts', headers: { origin }, payload })).statusCode).toBe(403);
+    }
+    const accepted = await app.inject({ method: 'POST', url: '/api/receipts',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }, payload });
+    expect(accepted.statusCode).toBe(201);
+  } finally { await app.close(); db.close(); }
+});
+
+test('public demo limits requests and rejects cross-origin writes', async () => {
+  const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
+  try {
+    const denied = await app.inject({ method: 'POST', url: '/api/sales',
+      headers: { origin: 'https://other.example' }, payload: {} });
+    expect(denied.statusCode).toBe(403);
+    let response = await app.inject('/api/products');
+    const cookie = response.cookies[0].value;
+    for (let i = 0; i < 180 && response.statusCode !== 429; i++)
+      response = await app.inject({ url: '/api/products', cookies: { expim_demo: cookie } });
+    expect(response.statusCode).toBe(429);
+  } finally { await app.close(); }
+});
+
+test('public demo returns a capacity error for new sessions', async () => {
+  const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
+  try {
+    for (let i = 0; i < 100; i++) expect((await app.inject('/api/products')).statusCode).toBe(200);
+    const full = await app.inject('/api/products');
+    expect(full.statusCode).toBe(503);
+    expect(full.json().error).toContain('заполнено');
+  } finally { await app.close(); }
+});
+
+test('public demo limits operations per session', async () => {
+  const db = fixture();
+  const insert = db.prepare('INSERT INTO receipts(product_id,date,quantity,unit_cost) VALUES (1,?,?,?)');
+  for (let i = 0; i < 494; i++) insert.run('2026-12-08', 1, 100);
+  const get = vi.spyOn(DemoSessions.prototype, 'get').mockReturnValue({ id: 'test', db, fresh: false });
+  const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
+  try {
+    const result = await app.inject({ method: 'POST', url: '/api/receipts',
+      headers: { origin: 'https://test.azhukov-dev.ru' },
+      payload: { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 } });
+    expect(result.statusCode).toBe(429);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM receipts').get()!.n).toBe(497);
+  } finally { await app.close(); get.mockRestore(); db.close(); }
+});
+
+test('unexpected errors return a safe response', async () => {
+  const db = fixture();
+  const app = await buildApp({ database: db });
+  app.get('/api/failure', async () => { throw new Error('private details'); });
+  try {
+    const response = await app.inject('/api/failure');
+    expect(response.statusCode).toBe(500);
+    expect(response.json().error).toBe('Внутренняя ошибка сервера');
+    expect(response.body).not.toContain('private details');
+  } finally { await app.close(); db.close(); }
+});

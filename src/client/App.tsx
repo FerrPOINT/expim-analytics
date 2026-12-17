@@ -29,11 +29,13 @@ export function App() {
     setLoading(true);
     try {
       const result = await getDashboard(next);
-      if (id !== requestId.current) return;
+      if (id !== requestId.current) return false;
       const selected = next ?? { from: result.bounds.first ?? '2026-01-01', to: result.bounds.last ?? '2026-12-31' };
       setData(result); setPeriod(selected); setDraft(selected); setError('');
+      return true;
     } catch (e) {
       if (id === requestId.current) setError(e instanceof Error ? e.message : 'Не удалось загрузить отчёт');
+      return false;
     } finally { if (id === requestId.current) setLoading(false); }
   }
   useEffect(() => { void load(); return () => { requestId.current++; }; }, []);
@@ -44,8 +46,8 @@ export function App() {
   }
   async function saved(date: string) {
     const next = { from: date < period.from ? date : period.from, to: date > period.to ? date : period.to };
-    await load(next);
-    setNotice('Операция сохранена. Показатели пересчитаны.');
+    const refreshed = await load(next);
+    setNotice(refreshed ? 'Операция сохранена. Показатели пересчитаны.' : 'Операция сохранена. Не удалось обновить отчёт.');
   }
   return <div className="shell">
     <aside className="sidebar">
@@ -67,7 +69,7 @@ export function App() {
           <span>—</span><label>По <input type="date" required value={draft.to} onChange={e => setDraft({ ...draft, to: e.target.value })}/></label>
           <button className="secondary" disabled={loading}>Применить</button>
         </form>
-        {error && <div className="error" role="alert">{error} {!data && <button className="text-button" onClick={() => void load()}>Повторить</button>}</div>}
+        {error && <div className="error" role="alert">{error} <button className="text-button" onClick={() => void load(period.from ? period : undefined)}>Повторить</button></div>}
         {notice && <div className="notice" role="status">{notice}</div>}
         {!data && loading && <p className="empty" role="status">Загрузка отчёта…</p>}
         {data && <div className="view" aria-busy={loading}>

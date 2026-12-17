@@ -6,7 +6,7 @@
 
 ## Запуск
 
-Нужен Node.js 24 или новее с модулем `node:sqlite`.
+Нужен Node.js 24.15 или новее с модулем `node:sqlite`.
 
 ```sh
 npm ci
@@ -21,6 +21,7 @@ npm start
 npm run typecheck
 npm run lint
 npm test
+npm run coverage
 npm run build
 npm run smoke
 ```
@@ -46,6 +47,8 @@ npm run smoke
 - `tests` — бизнес-тесты и HTTP-проверки.
 
 [Архитектура](docs/architecture.md) · [Эксплуатация и ответы на задание №3](docs/operations.md) · [Дизайн](docs/design-brief.md) · [Развёртывание](docs/deployment.md) · [План](docs/implementation-plan.md)
+
+[Проверки и покрытие](docs/testing.md)
 
 ## Границы
 

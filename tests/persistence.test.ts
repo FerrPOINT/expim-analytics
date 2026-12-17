@@ -1,8 +1,9 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { initializeDatabase, openDatabase } from '../src/server/database/connection.ts';
 import { seed } from '../src/server/database/seed.ts';
 import { addOperation } from '../src/server/operations/operations.ts';
@@ -28,3 +29,25 @@ test('local database preserves operations across restarts', () => {
     rmdirSync(directory);
   }
 });
+
+test('database initialization command is idempotent', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'expim-init-test-'));
+  const path = join(directory, 'test.sqlite');
+  try {
+    const initialize = () => spawnSync(process.execPath, ['src/server/database/init.ts'], {
+      env: { ...process.env, DATABASE_PATH: path }, encoding: 'utf8'
+    });
+    expectSuccess(initialize());
+    const db = openDatabase(path);
+    try { addOperation(db, 'receipt', { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 90000 }); }
+    finally { db.close(); }
+    expectSuccess(initialize());
+    const reopened = openDatabase(path);
+    try { assert.equal(dashboard(reopened).stock.reduce((sum, item) => sum + item.value, 0), 370000); }
+    finally { reopened.close(); }
+  } finally { if (existsSync(path)) unlinkSync(path); rmdirSync(directory); }
+});
+
+function expectSuccess(result: ReturnType<typeof spawnSync>) {
+  assert.equal(result.status, 0, String(result.stderr));
+}

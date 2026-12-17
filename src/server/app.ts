@@ -37,7 +37,7 @@ export async function buildApp(options: Options = {}) {
       });
     } else {
       if (request.method !== 'GET' && request.headers.origin &&
-          new URL(request.headers.origin).host !== request.headers.host)
+          (!URL.canParse(request.headers.origin) || new URL(request.headers.origin).host !== request.headers.host))
         return reply.code(403).send({ error: 'Недопустимый источник запроса' });
       request.database = options.database!;
     }

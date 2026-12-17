@@ -1,4 +1,4 @@
-import test from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { addOperation } from '../src/server/operations/operations.ts';
 import { ConflictError } from '../src/server/operations/errors.ts';
