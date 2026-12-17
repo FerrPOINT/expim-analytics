@@ -6,7 +6,7 @@ import { Select } from './Select.tsx';
 import { marketplaces, type Marketplace } from '../../shared/marketplaces.ts';
 
 export function OperationForm({ products, date, onClose, onSaved }: {
-  products: Pick<Product, 'id' | 'name'>[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>;
+  products: Pick<Product, 'id' | 'sku' | 'name'>[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>;
 }) {
   const [kind, setKind] = useState<'receipt' | 'sale'>('receipt');
   const [product, setProduct] = useState(String(products[0]?.id ?? ''));
@@ -45,13 +45,13 @@ export function OperationForm({ products, date, onClose, onSaved }: {
     try { await onSaved(savedDate); }
     finally { setBusy(false); onClose(); }
   }
-  return <Modal title="Новая операция" onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title="Новая операция" onClose={onClose} closeDisabled={busy}>
     <form className="operation-form" onSubmit={submit}>
       <fieldset disabled={busy || uncertain} className="operation-fields">
       <Select label="Тип операции" value={kind} onChange={value => setKind(value as 'receipt' | 'sale')}
         options={[{ value: 'receipt', label: 'Поступление' }, { value: 'sale', label: 'Продажа' }]}/>
-      <Select label="Товар" value={product} onChange={setProduct}
-        options={products.map(p => ({ value: String(p.id), label: p.name }))}/>
+      <Select label="Товар" value={product} onChange={setProduct} searchable
+        options={products.map(p => ({ value: String(p.id), label: p.name + ' · ' + p.sku }))}/>
       <div className="form-grid"><label>Дата<input name="date" type="date" defaultValue={date} required/></label>
         <label>Количество<input name="quantity" type="number" min="1" max="100000" defaultValue="1" required/></label></div>
       <label>Цена за единицу, ₽<input name="amount" type="number" min="0" max="1000000" step="0.01" required/></label>

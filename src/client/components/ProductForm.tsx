@@ -30,7 +30,7 @@ export function ProductForm({ onClose, onSaved }: { onClose: () => void; onSaved
     }
     try { await onSaved(); } finally { setBusy(false); onClose(); }
   }
-  return <Modal title="Новый товар" onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title="Новый товар" onClose={onClose} closeDisabled={busy}>
     <form className="operation-form" onSubmit={submit}>
       <fieldset disabled={busy || uncertain} className="operation-fields">
         <label>Название<input name="name" required maxLength={200}/></label>

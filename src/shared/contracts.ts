@@ -56,7 +56,7 @@ export const LotSchema = Type.Object({
 export const DashboardSchema = Type.Object({
   dataMode: Type.Union([Type.Literal('example'), Type.Literal('local')]),
   totals: Type.Object(totalFields),
-  byProduct: Type.Array(Type.Object({ id: number, name: string, ...totalFields })),
+  byProduct: Type.Array(Type.Object({ id: number, sku: string, name: string, ...totalFields })),
   byMarketplace: Type.Array(Type.Object({ name: marketplace, ...totalFields })),
   recentSales: Type.Array(SaleSchema), stockValue: number,
   bounds: Type.Object({ first: nullableString, last: nullableString }),

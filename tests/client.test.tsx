@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { App } from '../src/client/App.tsx';
-import { dateLabel, money, percent } from '../src/client/components/ui.tsx';
+import { dateLabel, localToday, money, percent } from '../src/client/components/ui.tsx';
 import { sampleDashboard, sampleDetail, sampleInventory, sampleReceipts } from './client-fixture.ts';
 import { createOperation, createProduct, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/data/client.ts';
 
@@ -19,7 +19,7 @@ function report(from?: string, to?: string) {
   if (from && to) {
     const zero = { revenue: 0, cogs: 0, expenses: 0, profit: 0, margin: null, quantity: 0 };
     data.totals = zero;
-    data.byProduct = data.byProduct.map(p => ({ id: p.id, name: p.name, ...zero }));
+    data.byProduct = data.byProduct.map(p => ({ id: p.id, sku: p.sku, name: p.name, ...zero }));
     data.byMarketplace = data.byMarketplace.map(p => ({ name: p.name, ...zero }));
     data.recentSales = []; data.stockValue = 0; data.expenseCategories = [];
   }
@@ -27,6 +27,7 @@ function report(from?: string, to?: string) {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
   // jsdom does not implement the native dialog methods.
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
@@ -120,7 +121,7 @@ describe('analytics interface', () => {
     expect(screen.getByRole('heading', { name: 'Журнал операций' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Поступления' })).toBeTruthy();
     await screen.findByText('Цена закупки');
-    await user.click(screen.getByRole('button', { name: 'Остатки' }));
+    await user.click(screen.getByRole('link', { name: 'Остатки' }));
     expect(screen.getByRole('heading', { name: /Остатки на/ })).toBeTruthy();
     expect(await screen.findByText('№3')).toBeTruthy();
   });
@@ -139,7 +140,7 @@ describe('analytics interface', () => {
     await user.click(screen.getByRole('button', { name: 'Применить' }));
     await screen.findByText('Продаж за выбранный период нет.');
     expect(getDashboard).toHaveBeenLastCalledWith({ from: '2027-01-01', to: '2027-01-31' });
-    await user.click(screen.getByRole('button', { name: 'Операции' }));
+    await user.click(screen.getByRole('link', { name: 'Операции' }));
     expect(await screen.findByText('Поступлений за выбранный период нет.')).toBeTruthy();
   });
 
@@ -167,7 +168,7 @@ describe('analytics interface', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить операцию' }));
     await screen.findByText('Операция сохранена. Показатели пересчитаны.');
     expect(createOperation).toHaveBeenCalledWith('receipt', {
-      productId: 1, date: '2026-12-07', quantity: 1, unitAmount: 90000
+      productId: 1, date: localToday(), quantity: 1, unitAmount: 90000
     }, expect.any(String));
     expect(getDashboard).toHaveBeenCalledTimes(2);
   });
@@ -215,12 +216,13 @@ describe('analytics interface', () => {
     const data = report('0001-01-01', '0001-01-02');
     data.totals.profit = -10000;
     data.byProduct[0].profit = -10000;
+    data.byProduct[0].quantity = 1;
     vi.mocked(getDashboard).mockResolvedValue(data);
     vi.mocked(getInventory).mockResolvedValue({ stock: [], lots: [], total: 0 });
     const user = userEvent.setup();
     render(<App/>);
     expect(await screen.findAllByText(/-100 ₽/)).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'Остатки' }));
+    await user.click(screen.getByRole('link', { name: 'Остатки' }));
     expect(await screen.findByText('На выбранную дату остатков нет.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Загрузка отчёта…')).toBeNull());
   });
@@ -263,7 +265,7 @@ describe('analytics interface', () => {
     vi.mocked(getSaleDetail).mockRejectedValueOnce(new Error('Ошибка детализации'));
     render(<App/>);
     await screen.findByText('1 610 ₽');
-    await user.click(screen.getByRole('button', { name: 'Операции' }));
+    await user.click(screen.getByRole('link', { name: 'Операции' }));
     await screen.findByText('1–50 из 51');
     await user.click(screen.getByRole('button', { name: 'Далее' }));
     await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
@@ -283,7 +285,7 @@ describe('analytics interface', () => {
     vi.mocked(getInventory).mockRejectedValueOnce('offline');
     render(<App/>);
     await screen.findByText('1 610 ₽');
-    await user.click(screen.getByRole('button', { name: 'Остатки' }));
+    await user.click(screen.getByRole('link', { name: 'Остатки' }));
     await screen.findByText('Не удалось загрузить данные');
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
     await screen.findByText('№3');
@@ -303,10 +305,45 @@ describe('analytics interface', () => {
       expect.any(Object), 0, expect.any(AbortSignal), { productId: 1, marketplace: 'Ozon' }
     ));
     await user.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
-    await user.click(screen.getByRole('button', { name: 'Обзор' }));
+    await user.click(screen.getByRole('link', { name: 'Обзор' }));
     await user.click(screen.getByRole('button', { name: 'Wildberries' }));
     await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
       expect.any(Object), 0, expect.any(AbortSignal), { marketplace: 'Wildberries' }
     ));
+  });
+
+  test('restores a linked filter and distinguishes no matches from an empty period', async () => {
+    window.history.replaceState(null, '', '/#operations?productId=1&marketplace=Ozon');
+    vi.mocked(getSales).mockResolvedValue({ items: [], total: 0 });
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByText('По выбранным фильтрам продаж нет.');
+    expect(screen.getByRole('combobox', { name: 'Товар' }).textContent).toContain('Товар А · A');
+    expect(screen.getByRole('link', { name: 'Операции' }).getAttribute('aria-current')).toBe('page');
+    await user.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+    await screen.findByText('Продаж за выбранный период нет.');
+    expect(window.location.hash).toBe('#operations');
+    act(() => {
+      window.history.replaceState(null, '', '/#inventory');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await screen.findByRole('heading', { name: 'Товарные остатки' });
+  });
+
+  test('restores the report period from the URL and follows history changes', async () => {
+    window.history.replaceState(null, '', '/?from=2026-11-01&to=2026-11-30#inventory');
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByRole('heading', { name: 'Товарные остатки' });
+    await waitFor(() => expect(getDashboard).toHaveBeenCalledWith({ from: '2026-11-01', to: '2026-11-30' }));
+    fireEvent.change(screen.getByLabelText('На дату'), { target: { value: '2026-12-10' } });
+    await user.click(screen.getByRole('button', { name: 'Применить' }));
+    await waitFor(() => expect(window.location.search).toContain('to=2026-12-10'));
+    act(() => {
+      window.history.replaceState(null, '', '/?from=2026-11-01&to=2026-11-30#inventory');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => expect(getDashboard).toHaveBeenLastCalledWith({ from: '2026-11-01', to: '2026-11-30' }));
+    await waitFor(() => expect((screen.getByLabelText('На дату') as HTMLInputElement).value).toBe('2026-11-30'));
   });
 });

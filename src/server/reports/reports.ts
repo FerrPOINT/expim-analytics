@@ -107,7 +107,7 @@ export function dashboard(db: DatabaseSync, from?: string, to?: string): Omit<Da
     productGroups.set(row.product_id, rows);
   }
   const byProduct = products(db).map(p => ({
-    id: p.id, name: p.name, ...totals(productGroups.get(p.id) ?? [])
+    id: p.id, sku: p.sku, name: p.name, ...totals(productGroups.get(p.id) ?? [])
   }));
   const activeMarketplaces = [...new Set(grouped.map(row => row.marketplace))].sort();
   const byMarketplace = activeMarketplaces.map(name => ({

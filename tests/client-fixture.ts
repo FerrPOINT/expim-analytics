@@ -31,6 +31,7 @@ export const sampleDashboard: Dashboard = {
   "byProduct": [
     {
       "id": 1,
+      "sku": "A",
       "name": "Товар А",
       "revenue": 450000,
       "cogs": 280000,
@@ -41,6 +42,7 @@ export const sampleDashboard: Dashboard = {
     },
     {
       "id": 2,
+      "sku": "B",
       "name": "Товар Б",
       "revenue": 240000,
       "cogs": 120000,

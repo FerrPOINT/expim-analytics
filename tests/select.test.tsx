@@ -49,6 +49,29 @@ test('select supports pointer selection and closes on outside interaction', asyn
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
+test('searches product names and SKUs and selects with the keyboard', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<Select label="Товар" value="a" searchable onChange={onChange} options={[
+    { value: 'a', label: 'Чашка · SKU-1' }, { value: 'b', label: 'Чашка · SKU-2' }
+  ]}/>);
+  const trigger = screen.getByRole('combobox', { name: 'Товар' });
+  await user.click(trigger);
+  const search = screen.getByRole('searchbox', { name: 'Поиск: Товар' });
+  expect(document.activeElement).toBe(search);
+  await user.type(search, 'SKU-2');
+  expect(screen.getAllByRole('option')).toHaveLength(1);
+  await user.keyboard('{Enter}');
+  expect(onChange).toHaveBeenCalledWith('b');
+  expect(document.activeElement).toBe(trigger);
+  await user.click(trigger);
+  await user.type(screen.getByRole('searchbox'), 'неизвестный');
+  expect(screen.getByText('Ничего не найдено')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});
+
 test('empty and disabled choices cannot be opened', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
@@ -70,7 +93,7 @@ test('opens above the field near the bottom of a dialog and dismisses outside', 
     render(<dialog open><div className="modal-head">Заголовок</div><Example/></dialog>);
     const trigger = screen.getByRole('combobox');
     await user.click(trigger);
-    expect(screen.getByRole('listbox').classList.contains('above')).toBe(true);
+    expect(screen.getByRole('listbox').closest('.select-menu')?.classList.contains('above')).toBe(true);
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('listbox')).toBeNull();
     await user.click(trigger);
@@ -98,10 +121,10 @@ test('repositions an open menu when the viewport changes', async () => {
   try {
     render(<Example/>);
     await user.click(screen.getByRole('combobox'));
-    expect(screen.getByRole('listbox').classList.contains('above')).toBe(false);
+    expect(screen.getByRole('listbox').closest('.select-menu')?.classList.contains('above')).toBe(false);
     top = window.innerHeight - 50;
     fireEvent(window, new Event('resize'));
-    expect(screen.getByRole('listbox').classList.contains('above')).toBe(true);
+    expect(screen.getByRole('listbox').closest('.select-menu')?.classList.contains('above')).toBe(true);
     await user.click(screen.getByRole('option', { name: 'Бета' }));
     expect(screen.getByRole('combobox').textContent).toContain('Бета');
   } finally { bounds.mockRestore(); }

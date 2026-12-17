@@ -20,6 +20,10 @@ export const money = (kopecks: number) => new Intl.NumberFormat('ru-RU', {
 }).format(kopecks / 100);
 export const percent = (value: number | null) => value === null ? '—' : value.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%';
 export const dateLabel = (value: string) => value.split('-').reverse().join('.');
+export function localToday() {
+  const date = new Date();
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
 export const categoryName = { commission: 'Комиссия', logistics: 'Логистика', advertising: 'Реклама' };
 export const pageSize = 50;
 
@@ -36,20 +40,26 @@ export function Pagination({ offset, total, onChange }: { offset: number; total:
   </div>;
 }
 
-export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+export function Modal({ title, children, onClose, closeDisabled = false }: {
+  title: string; children: ReactNode; onClose: () => void; closeDisabled?: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current!;
+    const opener = document.activeElement;
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, []);
-  return <dialog ref={ref} aria-labelledby={titleId} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => {
+  return <dialog ref={ref} aria-labelledby={titleId} onCancel={e => { e.preventDefault(); if (!closeDisabled) onClose(); }} onClick={e => {
     if (e.target !== e.currentTarget) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) onClose();
+    if (!closeDisabled && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) onClose();
   }}>
-    <div className="modal-head"><h2 id={titleId}>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Закрыть"><Icon name="close"/></button></div>
+    <div className="modal-head"><h2 id={titleId}>{title}</h2><button className="icon-button" disabled={closeDisabled} onClick={onClose} aria-label="Закрыть"><Icon name="close"/></button></div>
     {children}
   </dialog>;
 }
