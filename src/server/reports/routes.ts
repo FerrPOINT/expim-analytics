@@ -1,42 +1,35 @@
 import type { FastifyInstance } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
-import { Period, DashboardSchema, ProductSchema, ReceiptSchema, SaleSchema,
-  StockSchema, LotSchema, AllocationSchema, ExpenseSchema } from '../../shared/contracts.ts';
-import { NotFoundError } from '../operations/errors.ts';
-import { dashboard } from './reports.ts';
+import { Period, SalesFilter, DashboardSchema, ProductSchema, ReceiptSchema, SaleSchema,
+  InventorySchema, SaleDetailSchema } from '../../shared/contracts.ts';
+import { dashboard, inventory, products, receiptsPage, saleDetail, salesPage } from './reports.ts';
 
 export function reportRoutes(app: FastifyInstance) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
-  const listPeriod = Type.Object({
-    ...Period.properties,
+  const paging = {
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
     offset: Type.Optional(Type.Integer({ minimum: 0 }))
-  }, { additionalProperties: false });
-  function page<T>(items: T[], limit = 50, offset = 0) {
-    return { items: items.slice(offset, offset + limit), total: items.length };
-  }
-  const paginated = (item: ReturnType<typeof Type.Object>) =>
+  };
+  const listPeriod = Type.Object({ ...Period.properties, ...paging }, { additionalProperties: false });
+  const salesPeriod = Type.Object({ ...listPeriod.properties, ...SalesFilter.properties }, { additionalProperties: false });
+  const page = (item: ReturnType<typeof Type.Object>) =>
     Type.Object({ items: Type.Array(item), total: Type.Number() });
+
   api.get('/api/dashboard', { schema: { querystring: Period, response: { 200: DashboardSchema } } }, async request =>
     dashboard(request.database, request.query.from, request.query.to));
-  api.get('/api/products', { schema: { response: { 200: Type.Array(ProductSchema) } } }, async request => dashboard(request.database).products);
-  api.get('/api/receipts', { schema: { querystring: listPeriod, response: { 200: paginated(ReceiptSchema) } } }, async request =>
-    page(dashboard(request.database, request.query.from, request.query.to).receipts, request.query.limit, request.query.offset));
-  api.get('/api/sales', { schema: { querystring: listPeriod, response: { 200: paginated(SaleSchema) } } }, async request =>
-    page(dashboard(request.database, request.query.from, request.query.to).sales, request.query.limit, request.query.offset));
-  api.get('/api/inventory', { schema: { querystring: Type.Object({ to: Type.Optional(Type.String()) }, { additionalProperties: false }),
-    response: { 200: Type.Object({ stock: Type.Array(StockSchema), lots: Type.Array(LotSchema) }) } } },
-    async request => {
-      const { stock, lots } = dashboard(request.database, undefined, request.query.to);
-      return { stock, lots };
-    });
-  api.get('/api/sales/:id', { schema: { params: Type.Object({ id: Type.Integer({ minimum: 1 }) }),
-    response: { 200: Type.Object({ sale: SaleSchema, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema) }) } } }, async request => {
-    const report = dashboard(request.database);
-    const sale = report.sales.find(s => s.id === request.params.id);
-    if (!sale) throw new NotFoundError('Продажа не найдена');
-    return { sale, allocations: report.details.filter(a => a.sale_id === sale.id),
-      expenses: report.saleExpenses.filter(e => e.sale_id === sale.id) };
-  });
+  api.get('/api/products', { schema: { response: { 200: Type.Array(ProductSchema) } } }, async request =>
+    products(request.database));
+  api.get('/api/receipts', { schema: { querystring: listPeriod, response: { 200: page(ReceiptSchema) } } }, async request =>
+    receiptsPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset));
+  api.get('/api/sales', { schema: { querystring: salesPeriod, response: { 200: page(SaleSchema) } } }, async request =>
+    salesPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset,
+      { productId: request.query.productId, marketplace: request.query.marketplace }));
+  api.get('/api/inventory', { schema: {
+    querystring: Type.Object({ to: Type.Optional(Period.properties.to), ...paging }, { additionalProperties: false }),
+    response: { 200: InventorySchema }
+  } }, async request => inventory(request.database, request.query.to, request.query.limit, request.query.offset));
+  api.get('/api/sales/:id', { schema: {
+    params: Type.Object({ id: Type.Integer({ minimum: 1 }) }), response: { 200: SaleDetailSchema }
+  } }, async request => saleDetail(request.database, request.params.id));
 }

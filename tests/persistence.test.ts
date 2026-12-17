@@ -22,7 +22,7 @@ test('local database preserves operations across restarts', () => {
     const reopened = openDatabase(path);
     try {
       assert.equal(initializeDatabase(reopened), false);
-      assert.equal(dashboard(reopened).stock.reduce((sum, item) => sum + item.value, 0), 370000);
+      assert.equal(dashboard(reopened).stockValue, 370000);
     } finally { reopened.close(); }
   } finally {
     unlinkSync(path);
@@ -43,7 +43,7 @@ test('database initialization command is idempotent', () => {
     finally { db.close(); }
     expectSuccess(initialize());
     const reopened = openDatabase(path);
-    try { assert.equal(dashboard(reopened).stock.reduce((sum, item) => sum + item.value, 0), 370000); }
+    try { assert.equal(dashboard(reopened).stockValue, 370000); }
     finally { reopened.close(); }
   } finally { if (existsSync(path)) unlinkSync(path); rmdirSync(directory); }
 });

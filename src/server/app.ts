@@ -5,7 +5,7 @@ import staticFiles from '@fastify/static';
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { DemoSessions } from './demo.ts';
-import { InputError, ConflictError, NotFoundError } from './operations/errors.ts';
+import { InputError, ConflictError, NotFoundError } from './domain/errors.ts';
 import { operationRoutes } from './operations/routes.ts';
 import { reportRoutes } from './reports/routes.ts';
 

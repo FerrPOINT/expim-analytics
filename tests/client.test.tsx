@@ -5,11 +5,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { userEvent } from '@testing-library/user-event';
 import { App } from '../src/client/App.tsx';
 import { dateLabel, money, percent } from '../src/client/components/ui.tsx';
-import { sampleDashboard } from './client-fixture.ts';
-import { createOperation, getDashboard } from '../src/client/api/client.ts';
+import { sampleDashboard, sampleDetail, sampleInventory, sampleReceipts } from './client-fixture.ts';
+import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales } from '../src/client/api/client.ts';
 
 vi.mock('../src/client/api/client.ts', () => ({
-  getDashboard: vi.fn(), createOperation: vi.fn()
+  getDashboard: vi.fn(), createOperation: vi.fn(), getInventory: vi.fn(),
+  getReceipts: vi.fn(), getSaleDetail: vi.fn(), getSales: vi.fn()
 }));
 
 function report(from?: string, to?: string) {
@@ -19,8 +20,7 @@ function report(from?: string, to?: string) {
     data.totals = zero;
     data.byProduct = data.byProduct.map(p => ({ id: p.id, name: p.name, ...zero }));
     data.byMarketplace = data.byMarketplace.map(p => ({ name: p.name, ...zero }));
-    data.sales = []; data.receipts = []; data.stock = []; data.lots = [];
-    data.details = []; data.saleExpenses = []; data.expenseCategories = [];
+    data.recentSales = []; data.stockValue = 0; data.expenseCategories = [];
   }
   return data;
 }
@@ -32,6 +32,10 @@ beforeEach(() => {
   vi.mocked(getDashboard).mockReset();
   vi.mocked(createOperation).mockReset();
   vi.mocked(getDashboard).mockResolvedValue(report());
+  vi.mocked(getSales).mockResolvedValue({ items: sampleDashboard.recentSales, total: 3 });
+  vi.mocked(getReceipts).mockResolvedValue({ items: sampleReceipts, total: 3 });
+  vi.mocked(getInventory).mockResolvedValue(sampleInventory);
+  vi.mocked(getSaleDetail).mockImplementation(async id => sampleDetail(id));
 });
 afterEach(cleanup);
 
@@ -51,16 +55,18 @@ describe('analytics interface', () => {
     expect(screen.getByText('6 900 ₽')).toBeTruthy();
     await user.click(screen.getAllByRole('button', { name: 'Детали' })[2]);
     const dialog = screen.getByRole('dialog');
+    await within(dialog).findByText('Себестоимость FIFO');
     expect(within(dialog).getByText('Себестоимость FIFO')).toBeTruthy();
     expect(within(dialog).getByText(/Партия №1/)).toBeTruthy();
     expect(within(dialog).getByText(/Партия №2/)).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     await user.click(screen.getByRole('button', { name: 'Все операции' }));
     expect(screen.getByRole('heading', { name: 'Журнал операций' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Поступления' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Поступления' })).toBeTruthy();
+    await screen.findByText('Цена закупки');
     await user.click(screen.getByRole('button', { name: 'Остатки' }));
     expect(screen.getByRole('heading', { name: /Остатки на/ })).toBeTruthy();
-    expect(screen.getByText('№3')).toBeTruthy();
+    expect(await screen.findByText('№3')).toBeTruthy();
   });
 
   test('validates period and displays empty results', async () => {
@@ -72,11 +78,13 @@ describe('analytics interface', () => {
     expect(screen.getByRole('alert').textContent).toContain('Начало периода позже окончания');
     fireEvent.change(screen.getByLabelText('По', { exact: true }), { target: { value: '2027-01-31' } });
     vi.mocked(getDashboard).mockResolvedValue(report('2027-01-01', '2027-01-31'));
+    vi.mocked(getReceipts).mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(getSales).mockResolvedValue({ items: [], total: 0 });
     await user.click(screen.getByRole('button', { name: 'Применить' }));
     await screen.findByText('Продаж за выбранный период нет.');
     expect(getDashboard).toHaveBeenLastCalledWith({ from: '2027-01-01', to: '2027-01-31' });
     await user.click(screen.getByRole('button', { name: 'Операции' }));
-    expect(screen.getByText('Поступлений за выбранный период нет.')).toBeTruthy();
+    expect(await screen.findByText('Поступлений за выбранный период нет.')).toBeTruthy();
   });
 
   test('shows loading and handles initial failure and retry', async () => {
@@ -132,11 +140,12 @@ describe('analytics interface', () => {
     data.totals.profit = -10000;
     data.byProduct[0].profit = -10000;
     vi.mocked(getDashboard).mockResolvedValue(data);
+    vi.mocked(getInventory).mockResolvedValue({ stock: [], lots: [], total: 0 });
     const user = userEvent.setup();
     render(<App/>);
     expect(await screen.findAllByText(/-100 ₽/)).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Остатки' }));
-    expect(screen.getByText('На выбранную дату остатков нет.')).toBeTruthy();
+    expect(await screen.findByText('На выбранную дату остатков нет.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText('Загрузка отчёта…')).toBeNull());
   });
 
@@ -170,5 +179,57 @@ describe('analytics interface', () => {
     vi.mocked(getDashboard).mockRejectedValueOnce('offline');
     render(<App/>);
     await screen.findByText('Не удалось загрузить отчёт');
+  });
+
+  test('pages journals independently and retries a failed detail request', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getSales).mockResolvedValue({ items: [sampleDashboard.recentSales[0]], total: 51 });
+    vi.mocked(getSaleDetail).mockRejectedValueOnce(new Error('Ошибка детализации'));
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Операции' }));
+    await screen.findByText('1–50 из 51');
+    await user.click(screen.getByRole('button', { name: 'Далее' }));
+    await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
+      { from: '2026-12-01', to: '2026-12-07' }, 50, expect.any(AbortSignal), {}
+    ));
+    await screen.findByText('51–51 из 51');
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    await screen.findByText('1–50 из 51');
+    await user.click(screen.getByRole('button', { name: 'Детали' }));
+    await screen.findByText('Ошибка детализации');
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    await screen.findByText('Себестоимость FIFO');
+  });
+
+  test('retries inventory independently of the overview', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getInventory).mockRejectedValueOnce('offline');
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Остатки' }));
+    await screen.findByText('Не удалось загрузить данные');
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+    await screen.findByText('№3');
+  });
+
+  test('drills from product and marketplace results into filtered sales', async () => {
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Товар А' }));
+    await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
+      { from: '2026-12-01', to: '2026-12-07' }, 0, expect.any(AbortSignal), { productId: 1 }
+    ));
+    await user.selectOptions(screen.getByLabelText('Площадка'), 'Ozon');
+    await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
+      expect.any(Object), 0, expect.any(AbortSignal), { productId: 1, marketplace: 'Ozon' }
+    ));
+    await user.click(screen.getByRole('button', { name: 'Сбросить фильтры' }));
+    await user.click(screen.getByRole('button', { name: 'Обзор' }));
+    await user.click(screen.getByRole('button', { name: 'Wildberries' }));
+    await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(
+      expect.any(Object), 0, expect.any(AbortSignal), { marketplace: 'Wildberries' }
+    ));
   });
 });

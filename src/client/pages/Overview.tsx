@@ -1,14 +1,14 @@
-import type { Dashboard } from '../../shared/contracts.ts';
+import type { Dashboard, SalesFilter } from '../../shared/contracts.ts';
 import { categoryName, Icon, money, percent } from '../components/ui.tsx';
 import { SalesTable } from '../components/SalesTable.tsx';
 
-export function Overview({ data, onSale, onOperations }: { data: Dashboard; onSale: (id: number) => void; onOperations: () => void }) {
+export function Overview({ data, onSale, onDrill }: { data: Dashboard; onSale: (id: number) => void; onDrill: (filter: SalesFilter) => void }) {
   const { totals: t } = data;
   const cards = [
     { label: 'Прибыль', value: money(t.profit), note: 'Маржинальность ' + percent(t.margin), icon: 'profit', tone: 'teal' },
     { label: 'Выручка', value: money(t.revenue), note: t.quantity + ' ед. продано', icon: 'revenue', tone: 'blue' },
     { label: 'Расходы', value: money(t.expenses), note: 'Без себестоимости', icon: 'expenses', tone: 'gold' },
-    { label: 'Стоимость остатков', value: money(data.stock.reduce((sum, s) => sum + s.value, 0)), note: 'На конец периода', icon: 'inventory', tone: 'violet' }
+    { label: 'Стоимость остатков', value: money(data.stockValue), note: 'На конец периода', icon: 'inventory', tone: 'violet' }
   ];
   const max = Math.max(1, ...data.byProduct.map(p => Math.abs(p.profit)));
   const categories = (Object.keys(categoryName) as (keyof typeof categoryName)[]).map((key, index) => ({
@@ -31,7 +31,7 @@ export function Overview({ data, onSale, onOperations }: { data: Dashboard; onSa
     <div className="chart-grid">
       <section className="panel"><div className="section-heading"><div><span className="eyebrow">ЭФФЕКТИВНОСТЬ</span><h2>Прибыль по товарам</h2></div></div>
         <div className="product-bars">{data.byProduct.map(p => <div className="product-bar" key={p.id}>
-          <div className="bar-caption"><strong>{p.name}</strong><b>{money(p.profit)}</b></div>
+          <div className="bar-caption"><button className="text-button" onClick={() => onDrill({ productId: p.id })}>{p.name}</button><b>{money(p.profit)}</b></div>
           <div className="bar-track"><div className={p.profit < 0 ? 'bar-fill loss' : 'bar-fill'} style={{ width: Math.abs(p.profit) / max * 100 + '%' }}/></div>
           <small className="muted">Маржа {percent(p.margin)}</small>
         </div>)}</div>
@@ -47,12 +47,12 @@ export function Overview({ data, onSale, onOperations }: { data: Dashboard; onSa
     </div>
     <section className="panel"><div className="section-heading"><div><span className="eyebrow">КАНАЛЫ ПРОДАЖ</span><h2>Маркетплейсы</h2></div></div>
       <div className="table-scroll"><table><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th><th>Маржа</th></tr></thead>
-        <tbody>{data.byMarketplace.map(p => <tr key={p.name}><td><span className={'badge ' + (p.name === 'Ozon' ? 'ozon' : 'wb')}>{p.name}</span></td>
+        <tbody>{data.byMarketplace.map(p => <tr key={p.name}><td><button className={'badge ' + (p.name === 'Ozon' ? 'ozon' : 'wb')} onClick={() => onDrill({ marketplace: p.name })}>{p.name}</button></td>
           <td>{money(p.revenue)}</td><td>{money(p.expenses)}</td><td><strong>{money(p.profit)}</strong></td><td>{percent(p.margin)}</td></tr>)}</tbody></table></div>
     </section>
     <section className="panel"><div className="section-heading"><div><span className="eyebrow">ЖУРНАЛ</span><h2>Продажи</h2></div>
-      <button className="secondary" onClick={onOperations}>Все операции <Icon name="arrow"/></button></div>
-      <SalesTable sales={data.sales.slice(0, 5)} onSelect={onSale}/>
+      <button className="secondary" onClick={() => onDrill({})}>Все операции <Icon name="arrow"/></button></div>
+      <SalesTable sales={data.recentSales} onSelect={onSale}/>
     </section>
   </>;
 }

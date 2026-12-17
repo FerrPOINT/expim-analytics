@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { createOperation, getDashboard } from '../src/client/api/client.ts';
+import { createOperation, getDashboard, getInventory, getReceipts, getSaleDetail, getSales } from '../src/client/api/client.ts';
 import { sampleDashboard } from './client-fixture.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -29,4 +29,21 @@ test('posts operations to their respective endpoints and exposes API errors', as
   await expect(createOperation('sale', sale)).rejects.toThrow('Недостаточный остаток');
   expect(fetcher.mock.calls[1][0]).toBe('/api/sales');
   await expect(getDashboard()).rejects.toThrow('Не удалось выполнить запрос');
+});
+
+test('requests individual resources with paging and cancellation', async () => {
+  const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  vi.stubGlobal('fetch', fetcher);
+  const signal = new AbortController().signal;
+  const period = { from: '2026-12-01', to: '2026-12-07' };
+  await getSales(period, 50, signal);
+  await getReceipts(period, 0, signal);
+  await getInventory(period.to, 50, signal);
+  await getSaleDetail(7, signal);
+  expect(fetcher.mock.calls).toEqual([
+    ['/api/sales?from=2026-12-01&to=2026-12-07&offset=50', { signal }],
+    ['/api/receipts?from=2026-12-01&to=2026-12-07&offset=0', { signal }],
+    ['/api/inventory?to=2026-12-07&offset=50', { signal }],
+    ['/api/sales/7', { signal }]
+  ]);
 });

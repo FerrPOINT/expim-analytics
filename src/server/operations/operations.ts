@@ -1,15 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { transaction } from '../database/connection.ts';
 import { allocateFifo } from './fifo.ts';
-import { InputError, NotFoundError } from './errors.ts';
+import { InputError, NotFoundError } from '../domain/errors.ts';
+import { validDate } from '../domain/date.ts';
 import { marketplaces, type Marketplace } from '../../shared/contracts.ts';
-export function validDate(value: unknown): string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-      !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) {
-    throw new InputError('Укажите корректную дату');
-  }
-  return value;
-}
 function integer(value: unknown, min: number, max: number, label: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max)
     throw new InputError(`Некорректное поле: ${label}`);

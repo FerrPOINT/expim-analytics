@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { buildApp } from '../src/server/app.ts';
 import { DemoSessions } from '../src/server/demo.ts';
+import { addOperation } from '../src/server/operations/operations.ts';
 import { fixture } from './fixture.ts';
 
 test('reports expose paginated, dated and detailed results', async () => {
@@ -17,8 +18,36 @@ test('reports expose paginated, dated and detailed results', async () => {
     expect(inventory.json().lots.length).toBeGreaterThan(0);
     expect((await app.inject('/api/inventory?to=2026-02-31')).statusCode).toBe(400);
     expect((await app.inject('/api/sales?limit=101')).statusCode).toBe(400);
+    const filtered = (await app.inject('/api/sales?productId=1&marketplace=Ozon')).json();
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0].id).toBe(1);
+    expect((await app.inject('/api/sales?marketplace=unknown')).statusCode).toBe(400);
     expect((await app.inject('/api/sales/999')).statusCode).toBe(404);
     expect((await app.inject('/health')).json().status).toBe('ok');
+  } finally { await app.close(); db.close(); }
+});
+
+test('dashboard stays bounded while journals and details include older sales', async () => {
+  const db = fixture();
+  const app = await buildApp({ database: db });
+  try {
+    addOperation(db, 'receipt', { productId: 2, date: '2026-12-08', quantity: 5, unitAmount: 50000 });
+    for (let day = 9; day <= 13; day++) addOperation(db, 'sale', {
+      productId: 2, date: `2026-12-${String(day).padStart(2, '0')}`, quantity: 1,
+      unitAmount: 80000, marketplace: 'Ozon', commission: 0, logistics: 0, advertising: 0
+    });
+    const summary = (await app.inject('/api/dashboard')).json();
+    expect(summary.recentSales).toHaveLength(5);
+    expect(summary).not.toHaveProperty('allocations');
+    const page = (await app.inject('/api/sales?limit=2&offset=6')).json();
+    expect(page.total).toBe(8);
+    expect(page.items.map((s: { id: number }) => s.id)).toEqual([2, 1]);
+    const detail = (await app.inject('/api/sales/1')).json();
+    expect(detail.allocations).toHaveLength(2);
+    expect(detail.expenses).toHaveLength(3);
+    const lots = (await app.inject('/api/inventory?limit=1&offset=1')).json();
+    expect(lots.lots).toHaveLength(1);
+    expect(lots.total).toBeGreaterThan(1);
   } finally { await app.close(); db.close(); }
 });
 

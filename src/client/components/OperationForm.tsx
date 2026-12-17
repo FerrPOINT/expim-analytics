@@ -4,7 +4,7 @@ import { createOperation } from '../api/client.ts';
 import { Modal } from './ui.tsx';
 
 export function OperationForm({ products, date, onClose, onSaved }: {
-  products: Product[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>;
+  products: Pick<Product, 'id' | 'name'>[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>;
 }) {
   const [kind, setKind] = useState<'receipt' | 'sale'>('receipt');
   const [error, setError] = useState('');

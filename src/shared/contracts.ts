@@ -1,7 +1,7 @@
 import { Type, type Static } from '@sinclair/typebox';
+import { marketplaces } from './marketplaces.ts';
+export { marketplaces, type Marketplace } from './marketplaces.ts';
 
-export const marketplaces = ['Ozon', 'Wildberries'] as const;
-export type Marketplace = typeof marketplaces[number];
 const marketplace = Type.Union([Type.Literal(marketplaces[0]), Type.Literal(marketplaces[1])]);
 const id = Type.Integer({ minimum: 1, maximum: 2147483647 });
 const amount = Type.Integer({ minimum: 0, maximum: 100000000 });
@@ -18,6 +18,10 @@ export const Period = Type.Object({ from: Type.Optional(date), to: Type.Optional
 export type ReceiptInput = Static<typeof ReceiptInput>;
 export type SaleInput = Static<typeof SaleInput>;
 export type Period = Static<typeof Period>;
+export const SalesFilter = Type.Object({
+  productId: Type.Optional(id), marketplace: Type.Optional(marketplace)
+}, { additionalProperties: false });
+export type SalesFilter = Static<typeof SalesFilter>;
 
 const number = Type.Number();
 const string = Type.String();
@@ -47,12 +51,15 @@ export const DashboardSchema = Type.Object({
   totals: Type.Object(totalFields),
   byProduct: Type.Array(Type.Object({ id: number, name: string, ...totalFields })),
   byMarketplace: Type.Array(Type.Object({ name: marketplace, ...totalFields })),
-  sales: Type.Array(SaleSchema), receipts: Type.Array(ReceiptSchema),
-  stock: Type.Array(StockSchema), lots: Type.Array(LotSchema), products: Type.Array(ProductSchema),
+  recentSales: Type.Array(SaleSchema), stockValue: number,
   bounds: Type.Object({ first: nullableString, last: nullableString }),
-  details: Type.Array(AllocationSchema),
-  expenseCategories: Type.Array(Type.Object({ category, amount: number })),
-  saleExpenses: Type.Array(ExpenseSchema)
+  expenseCategories: Type.Array(Type.Object({ category, amount: number }))
+});
+export const SaleDetailSchema = Type.Object({
+  sale: SaleSchema, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema)
+});
+export const InventorySchema = Type.Object({
+  stock: Type.Array(StockSchema), lots: Type.Array(LotSchema), total: number
 });
 export const CreatedSchema = Type.Object({ id: number });
 export const TotalsSchema = Type.Object(totalFields);
@@ -65,3 +72,6 @@ export type Product = Static<typeof ProductSchema>;
 export type Stock = Static<typeof StockSchema>;
 export type Lot = Static<typeof LotSchema>;
 export type Dashboard = Static<typeof DashboardSchema>;
+export type SaleDetail = Static<typeof SaleDetailSchema>;
+export type Inventory = Static<typeof InventorySchema>;
+export type Page<T> = { items: T[]; total: number };

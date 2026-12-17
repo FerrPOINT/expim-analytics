@@ -1,58 +1,125 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { validDate } from '../operations/operations.ts';
-import { InputError } from '../operations/errors.ts';
-import { marketplaces, type Marketplace, type Receipt, type Allocation, type Product,
-  type Lot, type Expense, type Dashboard } from '../../shared/contracts.ts';
-const report = readFileSync(new URL('./report.sql', import.meta.url), 'utf8');
-export type ReportRow = {
-  id: number; date: string; product_id: number; product: string; marketplace: Marketplace;
-  quantity: number; unit_price: number; revenue: number; cogs: number; expenses: number;
-};
-export function dashboard(db: DatabaseSync, from = '0001-01-01', to = '9999-12-31') {
+import { validDate } from '../domain/date.ts';
+import { InputError, NotFoundError } from '../domain/errors.ts';
+import { marketplaces, type Dashboard, type Expense, type Inventory, type Page,
+  type Product, type Receipt, type Sale, type SaleDetail, type SalesFilter, type Totals } from '../../shared/contracts.ts';
+
+const salesQuery = readFileSync(new URL('./report.sql', import.meta.url), 'utf8').trim();
+const firstDate = '0000-01-01';
+const lastDate = '9999-12-31';
+
+function period(from = firstDate, to = lastDate) {
   validDate(from); validDate(to);
   if (from > to) throw new InputError('Начало периода позже окончания');
-  const sales = db.prepare(report).all(from, to) as ReportRow[];
-  const receipts = db.prepare(`SELECT r.*, p.name AS product FROM receipts r
-    JOIN products p ON p.id=r.product_id WHERE r.date BETWEEN ? AND ? ORDER BY r.date DESC,r.id DESC`).all(from, to) as Receipt[];
-  const stock = db.prepare(`SELECT p.id, p.name AS product,
+  return { from, to };
+}
+
+function safeSum(a: number, b: number): number {
+  const result = a + b;
+  if (!Number.isSafeInteger(result)) throw new RangeError('Report exceeds the safe integer range');
+  return result;
+}
+
+function totals(rows: Pick<Sale, 'revenue' | 'cogs' | 'expenses' | 'quantity'>[]): Totals {
+  const sum = rows.reduce((a, r) => ({
+    revenue: safeSum(a.revenue, r.revenue), cogs: safeSum(a.cogs, r.cogs),
+    expenses: safeSum(a.expenses, r.expenses), quantity: safeSum(a.quantity, r.quantity)
+  }), { revenue: 0, cogs: 0, expenses: 0, quantity: 0 });
+  const profit = safeSum(safeSum(sum.revenue, -sum.cogs), -sum.expenses);
+  return { ...sum, profit, margin: sum.revenue ? profit / sum.revenue * 100 : null };
+}
+
+export function products(db: DatabaseSync): Product[] {
+  return db.prepare('SELECT id, sku, name FROM products ORDER BY id').all() as Product[];
+}
+
+export function salesPage(db: DatabaseSync, from?: string, to?: string, limit = 50, offset = 0, filter: SalesFilter = {}): Page<Sale> {
+  const range = period(from, to);
+  const conditions: string[] = [];
+  const params: (string | number)[] = [range.from, range.to];
+  if (filter.productId !== undefined) { conditions.push('s.product_id = ?'); params.push(filter.productId); }
+  if (filter.marketplace !== undefined) { conditions.push('s.marketplace = ?'); params.push(filter.marketplace); }
+  const where = conditions.length ? ' AND ' + conditions.join(' AND ') : '';
+  const items = db.prepare(`SELECT * FROM (${salesQuery}${where}) ORDER BY date DESC, id DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset) as Sale[];
+  const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM sales s WHERE s.date BETWEEN ? AND ?${where}`)
+    .get(...params)!.n);
+  return { items, total };
+}
+
+export function receiptsPage(db: DatabaseSync, from?: string, to?: string, limit = 50, offset = 0): Page<Receipt> {
+  const range = period(from, to);
+  const items = db.prepare(`SELECT r.*, p.name AS product FROM receipts r
+    JOIN products p ON p.id = r.product_id WHERE r.date BETWEEN ? AND ?
+    ORDER BY r.date DESC, r.id DESC LIMIT ? OFFSET ?`).all(range.from, range.to, limit, offset) as Receipt[];
+  const total = Number(db.prepare('SELECT COUNT(*) AS n FROM receipts WHERE date BETWEEN ? AND ?')
+    .get(range.from, range.to)!.n);
+  return { items, total };
+}
+
+export function saleDetail(db: DatabaseSync, id: number): SaleDetail {
+  const sale = db.prepare(`SELECT * FROM (${salesQuery}) WHERE id = ?`).get(firstDate, lastDate, id) as Sale | undefined;
+  if (!sale) throw new NotFoundError('Продажа не найдена');
+  const allocations = db.prepare(`SELECT a.sale_id, r.id AS receipt_id, r.date, a.quantity, r.unit_cost,
+    a.quantity * r.unit_cost AS amount FROM allocations a JOIN receipts r ON r.id = a.receipt_id
+    WHERE a.sale_id = ? ORDER BY r.date, r.id`).all(id) as SaleDetail['allocations'];
+  const expenses = db.prepare('SELECT * FROM expenses WHERE sale_id = ? ORDER BY category').all(id) as Expense[];
+  return { sale, allocations, expenses };
+}
+
+function stockAt(db: DatabaseSync, to: string) {
+  validDate(to);
+  return db.prepare(`SELECT p.id, p.name AS product,
     COALESCE(SUM(r.quantity - COALESCE(a.used,0)),0) AS quantity,
     COALESCE(SUM((r.quantity - COALESCE(a.used,0)) * r.unit_cost),0) AS value
-    FROM products p LEFT JOIN receipts r ON r.product_id=p.id AND r.date <= ?
+    FROM products p LEFT JOIN receipts r ON r.product_id = p.id AND r.date <= ?
     LEFT JOIN (SELECT a.receipt_id, SUM(a.quantity) AS used FROM allocations a
-      JOIN sales s ON s.id=a.sale_id WHERE s.date <= ? GROUP BY a.receipt_id) a ON a.receipt_id=r.id
-    GROUP BY p.id ORDER BY p.id`).all(to, to) as { id: number; product: string; quantity: number; value: number }[];
-  const lots = db.prepare(`SELECT r.id, p.name AS product, r.date, r.unit_cost,
+      JOIN sales s ON s.id = a.sale_id WHERE s.date <= ? GROUP BY a.receipt_id) a ON a.receipt_id = r.id
+    GROUP BY p.id ORDER BY p.id`).all(to, to) as Inventory['stock'];
+}
+
+export function inventory(db: DatabaseSync, to = lastDate, limit = 50, offset = 0): Inventory {
+  const stock = stockAt(db, to);
+  const lotsQuery = `SELECT r.id, p.name AS product, r.date, r.unit_cost,
     r.quantity - COALESCE(a.used,0) AS quantity,
     (r.quantity - COALESCE(a.used,0)) * r.unit_cost AS value
-    FROM receipts r JOIN products p ON p.id=r.product_id
+    FROM receipts r JOIN products p ON p.id = r.product_id
     LEFT JOIN (SELECT a.receipt_id, SUM(a.quantity) AS used FROM allocations a
-      JOIN sales s ON s.id=a.sale_id WHERE s.date <= ? GROUP BY a.receipt_id) a ON a.receipt_id=r.id
-    WHERE r.date <= ? AND r.quantity > COALESCE(a.used,0) ORDER BY r.date,r.id`).all(to, to) as Lot[];
-  const details = db.prepare(`SELECT a.sale_id, r.id AS receipt_id, r.date, a.quantity, r.unit_cost,
-    a.quantity * r.unit_cost AS amount FROM allocations a JOIN receipts r ON r.id=a.receipt_id
-    JOIN sales s ON s.id=a.sale_id WHERE s.date BETWEEN ? AND ? ORDER BY r.date,r.id`).all(from, to) as Allocation[];
-  const products = db.prepare('SELECT * FROM products ORDER BY id').all() as Product[];
-  const bounds = db.prepare(`SELECT MIN(date) AS first, MAX(date) AS last FROM
-    (SELECT date FROM receipts UNION ALL SELECT date FROM sales)`).get() as Dashboard['bounds'];
-  function summarize(rows: ReportRow[]) {
-    const totals = rows.reduce((a, r) => ({
-      revenue: a.revenue + r.revenue, cogs: a.cogs + r.cogs,
-      expenses: a.expenses + r.expenses, quantity: a.quantity + r.quantity
-    }), { revenue: 0, cogs: 0, expenses: 0, quantity: 0 });
-    const profit = totals.revenue - totals.cogs - totals.expenses;
-    return { ...totals, profit, margin: totals.revenue ? profit / totals.revenue * 100 : null };
+      JOIN sales s ON s.id = a.sale_id WHERE s.date <= ? GROUP BY a.receipt_id) a ON a.receipt_id = r.id
+    WHERE r.date <= ? AND r.quantity > COALESCE(a.used,0)`;
+  const lots = db.prepare(`${lotsQuery} ORDER BY r.date, r.id LIMIT ? OFFSET ?`)
+    .all(to, to, limit, offset) as Inventory['lots'];
+  const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM (${lotsQuery})`).get(to, to)!.n);
+  return { stock, lots, total };
+}
+
+export function dashboard(db: DatabaseSync, from?: string, to?: string): Dashboard {
+  const range = period(from, to);
+  const grouped = db.prepare(`SELECT product_id, marketplace, SUM(revenue) AS revenue,
+    SUM(cogs) AS cogs, SUM(expenses) AS expenses, SUM(quantity) AS quantity
+    FROM (${salesQuery}) GROUP BY product_id, marketplace`).all(range.from, range.to) as
+      (Pick<Sale, 'product_id' | 'marketplace' | 'revenue' | 'cogs' | 'expenses' | 'quantity'>)[];
+  const productGroups = new Map<number, typeof grouped>();
+  for (const row of grouped) {
+    const rows = productGroups.get(row.product_id) ?? [];
+    rows.push(row);
+    productGroups.set(row.product_id, rows);
   }
-  const byProduct = products.map(p => ({
-    id: p.id, name: p.name, ...summarize(sales.filter(s => s.product_id === p.id))
+  const byProduct = products(db).map(p => ({
+    id: p.id, name: p.name, ...totals(productGroups.get(p.id) ?? [])
   }));
   const byMarketplace = marketplaces.map(name => ({
-    name, ...summarize(sales.filter(s => s.marketplace === name))
+    name, ...totals(grouped.filter(row => row.marketplace === name))
   }));
   const expenseCategories = db.prepare(`SELECT e.category, SUM(e.amount) AS amount FROM expenses e
-    JOIN sales s ON s.id=e.sale_id WHERE s.date BETWEEN ? AND ? GROUP BY e.category`).all(from, to) as Dashboard['expenseCategories'];
-  const saleExpenses = db.prepare(`SELECT e.* FROM expenses e JOIN sales s ON s.id=e.sale_id
-    WHERE s.date BETWEEN ? AND ?`).all(from, to) as Expense[];
-  return { sales, receipts, stock, lots, details, products, bounds, expenseCategories, saleExpenses,
-    totals: summarize(sales), byProduct, byMarketplace };
+    JOIN sales s ON s.id = e.sale_id WHERE s.date BETWEEN ? AND ? GROUP BY e.category`)
+    .all(range.from, range.to) as Dashboard['expenseCategories'];
+  const bounds = db.prepare(`SELECT MIN(date) AS first, MAX(date) AS last FROM
+    (SELECT date FROM receipts UNION ALL SELECT date FROM sales)`).get() as Dashboard['bounds'];
+  return {
+    totals: totals(grouped), byProduct, byMarketplace, expenseCategories, bounds,
+    stockValue: stockAt(db, range.to).reduce((sum, item) => safeSum(sum, item.value), 0),
+    recentSales: salesPage(db, range.from, range.to, 5).items
+  };
 }

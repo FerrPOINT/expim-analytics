@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Dashboard, Period } from '../shared/contracts.ts';
+import type { Dashboard, Period, SalesFilter } from '../shared/contracts.ts';
 import { getDashboard } from './api/client.ts';
 import { Icon } from './components/ui.tsx';
 import { SaleDetail } from './components/SalesTable.tsx';
@@ -23,6 +23,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<'operation' | number | null>(null);
   const [notice, setNotice] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [salesFilter, setSalesFilter] = useState<SalesFilter>({});
   const requestId = useRef(0);
   async function load(next?: Required<Period>) {
     const id = ++requestId.current;
@@ -30,7 +32,8 @@ export function App() {
     try {
       const result = await getDashboard(next);
       if (id !== requestId.current) return false;
-      const selected = next ?? { from: result.bounds.first ?? '2026-01-01', to: result.bounds.last ?? '2026-12-31' };
+      const today = new Date().toISOString().slice(0, 10);
+      const selected = next ?? { from: result.bounds.first ?? today, to: result.bounds.last ?? today };
       setData(result); setPeriod(selected); setDraft(selected); setError('');
       return true;
     } catch (e) {
@@ -44,7 +47,11 @@ export function App() {
     if (draft.from > draft.to) { setError('Начало периода позже окончания'); return; }
     void load(draft);
   }
+  function drill(filter: SalesFilter) {
+    setSalesFilter(filter); setView('operations'); setNotice('');
+  }
   async function saved(date: string) {
+    setRevision(n => n + 1);
     const next = { from: date < period.from ? date : period.from, to: date > period.to ? date : period.to };
     const refreshed = await load(next);
     setNotice(refreshed ? 'Операция сохранена. Показатели пересчитаны.' : 'Операция сохранена. Не удалось обновить отчёт.');
@@ -55,7 +62,7 @@ export function App() {
       <div className="nav-heading">РАБОЧЕЕ ПРОСТРАНСТВО</div>
       <nav aria-label="Основная навигация">{(Object.keys(views) as View[]).map(key =>
         <button key={key} className={'nav-item ' + (view === key ? 'active' : '')} aria-current={view === key ? 'page' : undefined}
-          onClick={() => { setView(key); setNotice(''); }}><Icon name={key}/>{views[key].label}</button>)}</nav>
+          onClick={() => { if (key === 'operations') setSalesFilter({}); setView(key); setNotice(''); }}><Icon name={key}/>{views[key].label}</button>)}</nav>
       <div className="sidebar-footer"><span className="status-dot"/><div><strong>EXPIM Analytics</strong><small>Рабочее пространство</small></div></div>
     </aside>
     <main>
@@ -73,13 +80,14 @@ export function App() {
         {notice && <div className="notice" role="status">{notice}</div>}
         {!data && loading && <p className="empty" role="status">Загрузка отчёта…</p>}
         {data && <div className="view" aria-busy={loading}>
-          {view === 'overview' && <Overview data={data} onSale={setModal} onOperations={() => setView('operations')}/>}
-          {view === 'operations' && <Operations data={data} onSale={setModal}/>}
-          {view === 'inventory' && <Inventory data={data} to={period.to}/>}
+          {view === 'overview' && <Overview data={data} onSale={setModal} onDrill={drill}/>}
+          {view === 'operations' && <Operations key={period.from + period.to + revision} period={period} filter={salesFilter}
+            products={data.byProduct} onFilter={setSalesFilter} onSale={setModal}/>}
+          {view === 'inventory' && <Inventory key={period.to + revision} to={period.to}/>}
         </div>}
       </div>
     </main>
-    {modal === 'operation' && data && <OperationForm products={data.products} date={period.to} onClose={() => setModal(null)} onSaved={saved}/>}
-    {typeof modal === 'number' && data && <SaleDetail data={data} id={modal} onClose={() => setModal(null)}/>}
+    {modal === 'operation' && data && <OperationForm products={data.byProduct} date={period.to} onClose={() => setModal(null)} onSaved={saved}/>}
+    {typeof modal === 'number' && <SaleDetail key={modal} id={modal} onClose={() => setModal(null)}/>}
   </div>;
 }

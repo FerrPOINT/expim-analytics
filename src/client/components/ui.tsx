@@ -21,6 +21,16 @@ export const money = (kopecks: number) => new Intl.NumberFormat('ru-RU', {
 export const percent = (value: number | null) => value === null ? '—' : value.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%';
 export const dateLabel = (value: string) => value.split('-').reverse().join('.');
 export const categoryName = { commission: 'Комиссия', logistics: 'Логистика', advertising: 'Реклама' };
+export const pageSize = 50;
+
+export function Pagination({ offset, total, onChange }: { offset: number; total: number; onChange: (offset: number) => void }) {
+  if (total <= pageSize) return null;
+  return <div className="pagination">
+    <button className="secondary" disabled={offset === 0} onClick={() => onChange(Math.max(0, offset - pageSize))}>Назад</button>
+    <span>{offset + 1}–{Math.min(offset + pageSize, total)} из {total}</span>
+    <button className="secondary" disabled={offset + pageSize >= total} onClick={() => onChange(offset + pageSize)}>Далее</button>
+  </div>;
+}
 
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);

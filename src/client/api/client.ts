@@ -1,4 +1,4 @@
-import type { Dashboard, Period, ReceiptInput, SaleInput } from '../../shared/contracts.ts';
+import type { Dashboard, Inventory, Page, Period, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
@@ -6,9 +6,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) throw new Error(body.error ?? 'Не удалось выполнить запрос');
   return body as T;
 }
+
+function query(values: Record<string, string | number | undefined>) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== undefined) params.set(key, String(value));
+  return params.toString();
+}
+
 export function getDashboard(period: Period = {}, signal?: AbortSignal) {
-  const query = new URLSearchParams(Object.entries(period).filter((entry): entry is [string, string] => entry[1] !== undefined));
-  return request<Dashboard>('/api/dashboard?' + query, { signal });
+  return request<Dashboard>('/api/dashboard?' + query(period), { signal });
+}
+export function getSales(period: Period, offset: number, signal: AbortSignal, filter: SalesFilter = {}) {
+  return request<Page<Sale>>('/api/sales?' + query({ ...period, ...filter, offset }), { signal });
+}
+export function getReceipts(period: Period, offset: number, signal: AbortSignal) {
+  return request<Page<Receipt>>('/api/receipts?' + query({ ...period, offset }), { signal });
+}
+export function getInventory(to: string, offset: number, signal: AbortSignal) {
+  return request<Inventory>('/api/inventory?' + query({ to, offset }), { signal });
+}
+export function getSaleDetail(id: number, signal: AbortSignal) {
+  return request<SaleDetail>('/api/sales/' + id, { signal });
 }
 export function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput) {
   return request<{ id: number }>(kind === 'receipt' ? '/api/receipts' : '/api/sales', {

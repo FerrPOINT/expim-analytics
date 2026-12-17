@@ -45,6 +45,7 @@ test('public demo isolates sessions and rejects foreign writes', async () => {
       headers: { origin: 'https://test.azhukov-dev.ru' }, cookies: { expim_demo: cookieA } });
     assert.equal(saved.statusCode, 201);
     const other = await app.inject({ url: '/api/dashboard', cookies: { expim_demo: cookieB } });
-    assert.equal(other.json().receipts.length, 3);
+    assert.equal((await app.inject({ url: '/api/receipts', cookies: { expim_demo: cookieB } })).json().total, 3);
+    assert.equal(other.json().stockValue, 280000);
   } finally { await app.close(); }
 });
