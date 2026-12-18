@@ -3,6 +3,7 @@ import type { Sale } from '../../shared/contracts.ts';
 import { getSaleDetail } from '../data/client.ts';
 import { ResourceStatus, useResource } from '../data/useResource.tsx';
 import { categoryName, dateLabel, Icon, Modal, money, TableScroll } from './ui.tsx';
+import type { Correction } from './OperationForm.tsx';
 
 export function SalesTable({ sales, onSelect, filtered = false }: { sales: Sale[]; onSelect: (id: number) => void; filtered?: boolean }) {
   if (!sales.length) return <p className="empty">{filtered ? 'По выбранным фильтрам продаж нет.' : 'Продаж за выбранный период нет.'}</p>;
@@ -12,10 +13,18 @@ export function SalesTable({ sales, onSelect, filtered = false }: { sales: Sale[
       <td data-label="Количество">{s.quantity}</td><td data-label="Выручка">{money(s.revenue)}</td><td data-label="Себестоимость">{money(s.cogs)}</td>
       <td className="row-action"><button className="text-button" onClick={() => onSelect(s.id)}>Детали <Icon name="arrow"/></button></td></tr>)}</tbody></table></TableScroll>;
 }
-export function SaleDetail({ id, onClose }: { id: number; onClose: () => void }) {
+export function SaleDetail({ id, onClose, onCorrect, onReturn }: { id: number; onClose: () => void; onCorrect: (value: Correction) => void; onReturn: (sale: Sale) => void }) {
   const detail = useResource(useCallback(signal => getSaleDetail(id, signal), [id]));
   return <Modal title="Детализация продажи" onClose={onClose}>
-    {!detail.data ? <ResourceStatus error={detail.error} retry={detail.retry}/> : <SaleCalculation detail={detail.data}/>}
+    {!detail.data ? <ResourceStatus error={detail.error} retry={detail.retry}/> : <><SaleCalculation detail={detail.data}/>
+      <button className="secondary" onClick={() => {
+        const { sale, expenses } = detail.data!;
+        const fee = (category: string) => expenses.find(e => e.category === category)?.amount ?? 0;
+        onCorrect({ id: sale.id, kind: 'sale', input: { productId: sale.product_id, date: sale.date,
+          quantity: sale.quantity, unitAmount: sale.unit_price, marketplace: sale.marketplace,
+          commission: fee('commission'), logistics: fee('logistics'), advertising: fee('advertising') } });
+      }}>Корректировать продажу</button>{' '}
+      <button className="secondary" onClick={() => onReturn(detail.data!.sale)}>Оформить возврат</button></>}
   </Modal>;
 }
 

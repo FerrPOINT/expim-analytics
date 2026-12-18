@@ -1,19 +1,24 @@
-import type { Dashboard, Inventory, MappingInput, Page, Period, ProductInput, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
+import type { CorrectionHistory, Dashboard, Inventory, MappingInput, Page, Period, ProductInput, Receipt, ReceiptInput, ReturnRecord, Sale, SaleDetail, SaleInput, SalesFilter, SourceApply, SourceCheck, SourceRecord } from '../../shared/contracts.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const timeout = AbortSignal.timeout(15000);
-  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
-  let response: Response;
-  let body: { error?: string } | T;
-  try {
-    response = await fetch(path, { ...init, signal });
-    body = await response.json();
-  } catch (error) {
-    if (init?.signal?.aborted) throw error;
-    throw new Error(timeout.aborted ? 'Сервер не ответил вовремя' : 'Не удалось получить данные с сервера', { cause: error });
+  const readOnly = !init?.method || init.method === 'GET';
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(15000);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    let response: Response;
+    let body: { error?: string } | T;
+    try {
+      response = await fetch(path, { ...init, signal });
+      if (readOnly && attempt === 0 && [502, 503, 504].includes(response.status)) continue;
+      body = await response.json();
+    } catch (error) {
+      if (init?.signal?.aborted) throw error;
+      if (readOnly && attempt === 0) continue;
+      throw new Error(timeout.aborted ? 'Сервер не ответил вовремя' : 'Не удалось получить данные с сервера', { cause: error });
+    }
+    if (!response.ok) throw new Error((body as { error?: string })?.error ?? 'Не удалось выполнить запрос');
+    return body as T;
   }
-  if (!response.ok) throw new Error((body as { error?: string })?.error ?? 'Не удалось выполнить запрос');
-  return body as T;
 }
 
 function query(values: Record<string, string | number | undefined>) {
@@ -31,14 +36,28 @@ export function getSales(period: Period, offset: number, signal: AbortSignal, fi
 export function getReceipts(period: Period, offset: number, signal: AbortSignal) {
   return request<Page<Receipt>>('/api/receipts?' + query({ ...period, offset }), { signal });
 }
+export function getReturns(period: Period, offset: number, signal: AbortSignal) {
+  return request<Page<ReturnRecord>>('/api/returns?' + query({ ...period, offset }), { signal });
+}
 export function getInventory(to: string, offset: number, signal: AbortSignal) {
   return request<Inventory>('/api/inventory?' + query({ to, offset }), { signal });
 }
 export function getSaleDetail(id: number, signal: AbortSignal) {
   return request<SaleDetail>('/api/sales/' + id, { signal });
 }
+export function getCorrectionHistory(kind: 'receipt' | 'sale', id: number, signal: AbortSignal) {
+  return request<CorrectionHistory[]>(`/api/${kind === 'receipt' ? 'receipts' : 'sales'}/${id}/corrections`, { signal });
+}
+export function getSources(offset: number, signal: AbortSignal) { return request<Page<SourceRecord>>('/api/sources?offset=' + offset, { signal }); }
+export function getSource(id: number, signal: AbortSignal) { return request<{ record: SourceRecord; payload: string }>('/api/sources/' + id, { signal }); }
+export function getSourceChecks(signal: AbortSignal) { return request<SourceCheck[]>('/api/source-checks', { signal }); }
+export function reconcileSource(id: number, input: { version: number; saleId: number; revenue: number; expenses: number }, key: string) {
+  return write('/api/sources/' + id + '/reconciliation', input, key, false);
+}
+export function applySource(id: number, input: SourceApply, key: string) { return write('/api/sources/' + id + '/apply', input, key, false); }
 export class OperationOutcomeUnknown extends Error {}
-type PendingWrite = { path: string; input: ReceiptInput | SaleInput | ProductInput | MappingInput | { through: string }; key: string; demo: boolean };
+type PendingWrite = { path: string; input: ReceiptInput | SaleInput | ProductInput | MappingInput | { through: string } |
+  { saleId: number; date: string; quantity: number } | { version: number; saleId: number; revenue: number; expenses: number } | SourceApply; key: string; demo: boolean };
 const pendingKey = 'expim.pending-write';
 export function pendingWrite(): PendingWrite | null {
   const value = localStorage.getItem(pendingKey);
@@ -59,6 +78,9 @@ export function recoverPending() {
 export function closeAccountingPeriod(through: string, key: string, demo: boolean) {
   return write('/api/period-closures', { through }, key, demo);
 }
+export function createReturn(input: { saleId: number; date: string; quantity: number }, key: string, demo: boolean) {
+  return write('/api/returns', input, key, demo);
+}
 export function saveMappings(id: number, input: MappingInput, key: string, demo: boolean) {
   return write('/api/products/' + id + '/mappings', input, key, demo);
 }
@@ -68,6 +90,9 @@ export async function resetDemo() {
 
 export function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput, key: string, demo = false) {
   return write(kind === 'receipt' ? '/api/receipts' : '/api/sales', input, key, demo);
+}
+export function correctOperation(kind: 'receipt' | 'sale', id: number, input: ReceiptInput | SaleInput, key: string, demo: boolean) {
+  return write(`/api/${kind === 'receipt' ? 'receipts' : 'sales'}/${id}/corrections`, input, key, demo);
 }
 export function createProduct(input: ProductInput, key: string, demo = false) {
   return write('/api/products', input, key, demo);

@@ -4,6 +4,7 @@ const paths: Record<string, ReactNode> = {
   overview: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
   operations: <path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>,
   inventory: <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v9l9 5 9-5V8M12 13v9"/>,
+  sources: <path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>,
   profit: <path d="m3 17 6-6 4 4 8-10m-6 0h6v6"/>,
   revenue: <><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 6h3"/></>,
   expenses: <><ellipse cx="9" cy="6" rx="6" ry="3"/><path d="M3 6v5c0 2 3 3 6 3m6-8v4"/><ellipse cx="16" cy="15" rx="5" ry="3"/><path d="M11 15v4c0 4 10 4 10 0v-4"/></>,

@@ -38,6 +38,21 @@ export function allocationSnapshot(db: DatabaseSync, product: number, from: stri
   return snapshot;
 }
 
+export function returnedSnapshots(db: DatabaseSync, product: number, include?: number) {
+  const ids = new Set((db.prepare(`SELECT DISTINCT r.sale_id AS id FROM returns r
+    JOIN sales s ON s.id = r.sale_id WHERE s.product_id = ?`).all(product) as { id: number }[]).map(r => r.id));
+  if (include !== undefined) ids.add(include);
+  if (!ids.size) return new Map<number, string>();
+  return new Map([...allocationSnapshot(db, product, '0000-01-01')].filter(([id]) => ids.has(id)));
+}
+
+export function assertReturnedSnapshots(db: DatabaseSync, product: number, before: Map<number, string>, include?: number) {
+  if (!before.size) return;
+  const after = returnedSnapshots(db, product, include);
+  for (const [id, value] of before) if (after.get(id) !== value)
+    throw new ConflictError('Изменение затрагивает FIFO продажи с возвратом');
+}
+
 export function recordAllocationChanges(db: DatabaseSync, before: Map<number, string>, after: Map<number, string>,
   source: { kind: 'receipt' | 'sale'; id: number; key?: string; actor?: string }) {
   const insert = db.prepare(`INSERT INTO fifo_revisions(sale_id, source_kind, source_id, request_key, actor,

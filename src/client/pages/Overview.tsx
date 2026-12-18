@@ -6,11 +6,11 @@ export function Overview({ data, onSale, onDrill }: { data: Dashboard; onSale: (
   const { totals: t } = data;
   const cards = [
     { label: 'Прибыль', value: money(t.profit), note: 'Маржинальность ' + percent(t.margin), icon: 'profit', tone: 'teal' },
-    { label: 'Выручка', value: money(t.revenue), note: t.quantity + ' ед. продано', icon: 'revenue', tone: 'blue' },
+    { label: 'Выручка', value: money(t.revenue), note: t.quantity + ' ед. с учётом возвратов', icon: 'revenue', tone: 'blue' },
     { label: 'Расходы', value: money(t.expenses), note: 'Без себестоимости', icon: 'expenses', tone: 'gold' },
     { label: 'Стоимость остатков', value: money(data.stockValue), note: 'На конец периода', icon: 'inventory', tone: 'violet' }
   ];
-  const soldProducts = data.byProduct.filter(p => p.quantity > 0).sort((a, b) => b.profit - a.profit);
+  const soldProducts = data.byProduct.filter(p => p.quantity !== 0 || p.profit !== 0).sort((a, b) => b.profit - a.profit);
   const max = Math.max(1, ...soldProducts.map(p => Math.abs(p.profit)));
   const categories = (Object.keys(categoryName) as (keyof typeof categoryName)[]).map((key, index) => ({
     key, label: categoryName[key], amount: data.expenseCategories.find(c => c.category === key)?.amount ?? 0,

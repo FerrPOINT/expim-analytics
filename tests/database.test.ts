@@ -11,7 +11,7 @@ test('registers an existing matching schema and preserves its data', () => {
     initializeDatabase(db);
     seed(db);
     seed(db);
-    db.exec('DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 0');
+    db.exec('DROP TABLE source_report_checks; DROP TABLE source_reconciliations; DROP TABLE source_versions; DROP TABLE source_records; DROP TABLE return_allocations; DROP TABLE returns; DROP TABLE operation_corrections; DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 0');
     expect(initializeDatabase(db)).toBe(false);
     expect(db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
     expect(db.prepare('PRAGMA foreign_keys').get()!.foreign_keys).toBe(1);
@@ -47,7 +47,7 @@ test('migrates version 1 without changing existing operations', () => {
   try {
     initializeDatabase(db);
     seed(db);
-    db.exec('DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 1');
+    db.exec('DROP TABLE source_report_checks; DROP TABLE source_reconciliations; DROP TABLE source_versions; DROP TABLE source_records; DROP TABLE return_allocations; DROP TABLE returns; DROP TABLE operation_corrections; DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 1');
     expect(initializeDatabase(db)).toBe(false);
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(schemaVersion);
     expect(db.prepare('SELECT COUNT(*) AS n FROM sales').get()!.n).toBe(3);
@@ -60,7 +60,7 @@ test('migrates version 2 without changing idempotency records', () => {
   const db = openDatabase(':memory:');
   try {
     initializeDatabase(db);
-    db.exec("DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; PRAGMA user_version = 2; INSERT INTO operation_requests VALUES ('key','hash',42)");
+    db.exec("DROP TABLE source_report_checks; DROP TABLE source_reconciliations; DROP TABLE source_versions; DROP TABLE source_records; DROP TABLE return_allocations; DROP TABLE returns; DROP TABLE operation_corrections; DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; PRAGMA user_version = 2; INSERT INTO operation_requests VALUES ('key','hash',42)");
     expect(initializeDatabase(db)).toBe(false);
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(schemaVersion);
     expect(db.prepare("SELECT operation_id FROM operation_requests WHERE request_key='key'").get()!.operation_id).toBe(42);

@@ -54,7 +54,7 @@ test('expense filter returns only sales with a positive amount in that category'
 test('migrates version 3 while preserving operations', () => {
   const db = fixture();
   try {
-    db.exec('DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; PRAGMA user_version = 3');
+    db.exec('DROP TABLE source_report_checks; DROP TABLE source_reconciliations; DROP TABLE source_versions; DROP TABLE source_records; DROP TABLE return_allocations; DROP TABLE returns; DROP TABLE operation_corrections; DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; PRAGMA user_version = 3');
     initializeDatabase(db);
     expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(schemaVersion);
     expect(saleDetail(db, 1).sale.cogs).toBe(180000);

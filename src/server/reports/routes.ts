@@ -2,8 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
 import { Period, SalesFilter, DashboardSchema, ProductSchema, ReceiptSchema, SaleSchema,
-  InventorySchema, SaleDetailSchema } from '../../shared/contracts.ts';
-import { dashboard, inventory, products, receiptsPage, saleDetail, salesPage } from './reports.ts';
+  InventorySchema, SaleDetailSchema, ReturnSchema } from '../../shared/contracts.ts';
+import { dashboard, inventory, products, receiptsPage, returnsPage, saleDetail, salesPage } from './reports.ts';
 
 export function reportRoutes(app: FastifyInstance, dataMode: 'demo' | 'example' | 'local') {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
@@ -22,6 +22,8 @@ export function reportRoutes(app: FastifyInstance, dataMode: 'demo' | 'example' 
     products(request.database));
   api.get('/api/receipts', { schema: { querystring: listPeriod, response: { 200: page(ReceiptSchema) } } }, async request =>
     receiptsPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset));
+  api.get('/api/returns', { schema: { querystring: listPeriod, response: { 200: page(ReturnSchema) } } }, async request =>
+    returnsPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset));
   api.get('/api/sales', { schema: { querystring: salesPeriod, response: { 200: page(SaleSchema) } } }, async request =>
     salesPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset,
       { productId: request.query.productId, marketplace: request.query.marketplace, expenseCategory: request.query.expenseCategory }));

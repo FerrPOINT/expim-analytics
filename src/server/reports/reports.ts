@@ -4,7 +4,7 @@ import { validDate } from '../domain/date.ts';
 import { InputError, NotFoundError } from '../domain/errors.ts';
 import { closedThrough } from '../operations/history.ts';
 import { type Dashboard, type Expense, type Inventory, type Page,
-  type Product, type Receipt, type Sale, type SaleDetail, type SalesFilter, type Totals } from '../../shared/contracts.ts';
+  type Product, type Receipt, type ReturnRecord, type Sale, type SaleDetail, type SalesFilter, type Totals } from '../../shared/contracts.ts';
 
 const salesQuery = readFileSync(new URL('./report.sql', import.meta.url), 'utf8').trim();
 const firstDate = '0000-01-01';
@@ -28,7 +28,7 @@ function totals(rows: Pick<Sale, 'revenue' | 'cogs' | 'expenses' | 'quantity'>[]
     expenses: safeSum(a.expenses, r.expenses), quantity: safeSum(a.quantity, r.quantity)
   }), { revenue: 0, cogs: 0, expenses: 0, quantity: 0 });
   const profit = safeSum(safeSum(sum.revenue, -sum.cogs), -sum.expenses);
-  return { ...sum, profit, margin: sum.revenue ? profit / sum.revenue * 100 : null };
+  return { ...sum, profit, margin: sum.revenue > 0 ? profit / sum.revenue * 100 : null };
 }
 
 export function products(db: DatabaseSync): Product[] {
@@ -60,9 +60,25 @@ export function receiptsPage(db: DatabaseSync, from?: string, to?: string, limit
   const range = period(from, to);
   const items = db.prepare(`SELECT r.*, p.name AS product FROM receipts r
     JOIN products p ON p.id = r.product_id WHERE r.date BETWEEN ? AND ?
+    AND NOT EXISTS (SELECT 1 FROM return_allocations ra WHERE ra.receipt_id = r.id)
     ORDER BY r.date DESC, r.id DESC LIMIT ? OFFSET ?`).all(range.from, range.to, limit, offset) as Receipt[];
-  const total = Number(db.prepare('SELECT COUNT(*) AS n FROM receipts WHERE date BETWEEN ? AND ?')
+  const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM receipts r WHERE date BETWEEN ? AND ?
+    AND NOT EXISTS (SELECT 1 FROM return_allocations ra WHERE ra.receipt_id = r.id)`)
     .get(range.from, range.to)!.n);
+  return { items, total };
+}
+
+const returnQuery = `SELECT r.id, r.sale_id, r.date, r.quantity, p.name AS product, s.marketplace,
+  r.quantity * s.unit_price AS revenue, (SELECT SUM(a.quantity * lot.unit_cost) FROM return_allocations a
+    JOIN receipts lot ON lot.id = a.receipt_id WHERE a.return_id = r.id) AS cogs,
+  s.product_id FROM returns r JOIN sales s ON s.id = r.sale_id JOIN products p ON p.id = s.product_id
+  WHERE r.date BETWEEN ? AND ?`;
+
+export function returnsPage(db: DatabaseSync, from?: string, to?: string, limit = 50, offset = 0): Page<ReturnRecord> {
+  const range = period(from, to);
+  const items = db.prepare(`${returnQuery} ORDER BY r.date DESC, r.id DESC LIMIT ? OFFSET ?`)
+    .all(range.from, range.to, limit, offset) as ReturnRecord[];
+  const total = Number(db.prepare('SELECT COUNT(*) AS n FROM returns WHERE date BETWEEN ? AND ?').get(range.from, range.to)!.n);
   return { items, total };
 }
 
@@ -112,10 +128,13 @@ export function inventory(db: DatabaseSync, to = lastDate, limit = 50, offset = 
 
 export function dashboard(db: DatabaseSync, from?: string, to?: string): Omit<Dashboard, 'dataMode'> {
   const range = period(from, to);
-  const grouped = db.prepare(`SELECT product_id, marketplace, SUM(revenue) AS revenue,
+  const salesGroups = db.prepare(`SELECT product_id, marketplace, SUM(revenue) AS revenue,
     SUM(cogs) AS cogs, SUM(expenses) AS expenses, SUM(quantity) AS quantity
     FROM (${salesQuery}) GROUP BY product_id, marketplace`).all(range.from, range.to) as
       (Pick<Sale, 'product_id' | 'marketplace' | 'revenue' | 'cogs' | 'expenses' | 'quantity'>)[];
+  const returned = db.prepare(returnQuery).all(range.from, range.to) as (ReturnRecord & { product_id: number })[];
+  const grouped = [...salesGroups, ...returned.map(r => ({ product_id: r.product_id, marketplace: r.marketplace,
+    revenue: -r.revenue, cogs: -r.cogs, quantity: -r.quantity, expenses: 0 }))];
   const productGroups = new Map<number, typeof grouped>();
   for (const row of grouped) {
     const rows = productGroups.get(row.product_id) ?? [];

@@ -6,12 +6,13 @@ import { userEvent } from '@testing-library/user-event';
 import { App } from '../src/client/App.tsx';
 import { dateLabel, localToday, money, percent } from '../src/client/components/ui.tsx';
 import { sampleDashboard, sampleDetail, sampleInventory, sampleReceipts } from './client-fixture.ts';
-import { createOperation, createProduct, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/data/client.ts';
+import { correctOperation, createOperation, createProduct, createReturn, getCorrectionHistory, getDashboard, getInventory, getReceipts, getReturns, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/data/client.ts';
 
 vi.mock('../src/client/data/client.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/client/data/client.ts')>(),
   getDashboard: vi.fn(), createOperation: vi.fn(), createProduct: vi.fn(), getInventory: vi.fn(),
-  getReceipts: vi.fn(), getSaleDetail: vi.fn(), getSales: vi.fn()
+  getReceipts: vi.fn(), getReturns: vi.fn(), getSaleDetail: vi.fn(), getSales: vi.fn(),
+  correctOperation: vi.fn(), createReturn: vi.fn(), getCorrectionHistory: vi.fn()
 }));
 
 function report(from?: string, to?: string) {
@@ -37,10 +38,34 @@ beforeEach(() => {
   vi.mocked(getDashboard).mockResolvedValue(report());
   vi.mocked(getSales).mockResolvedValue({ items: sampleDashboard.recentSales, total: 3 });
   vi.mocked(getReceipts).mockResolvedValue({ items: sampleReceipts, total: 3 });
+  vi.mocked(getReturns).mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(getCorrectionHistory).mockResolvedValue([]);
   vi.mocked(getInventory).mockResolvedValue(sampleInventory);
   vi.mocked(getSaleDetail).mockImplementation(async id => sampleDetail(id));
 });
 afterEach(cleanup);
+
+test('opens a sale correction with the original values and submits it', async () => {
+  vi.mocked(correctOperation).mockResolvedValue({ id: 1 });
+  const user = userEvent.setup(); render(<App/>);
+  const details = await screen.findAllByRole('button', { name: 'Детали' });
+  await user.click(details[0]);
+  await user.click(await screen.findByRole('button', { name: 'Корректировать продажу' }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).getByLabelText('Количество')).toBeTruthy();
+  await user.click(within(dialog).getByRole('button', { name: 'Сохранить операцию' }));
+  await waitFor(() => expect(correctOperation).toHaveBeenCalledWith('sale', expect.any(Number),
+    expect.objectContaining({ marketplace: expect.any(String), quantity: expect.any(Number) }), expect.any(String), expect.any(Boolean)));
+});
+
+test('creates a return from sale details', async () => {
+  vi.mocked(createReturn).mockResolvedValue({ id: 1 });
+  const user = userEvent.setup(); render(<App/>);
+  await user.click((await screen.findAllByRole('button', { name: 'Детали' }))[0]);
+  await user.click(await screen.findByRole('button', { name: 'Оформить возврат' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить возврат' }));
+  await waitFor(() => expect(createReturn).toHaveBeenCalledWith(expect.objectContaining({ saleId: expect.any(Number), quantity: 1 }), expect.any(String), expect.any(Boolean)));
+});
 
 describe('analytics interface', () => {
   test('confirms period closure with the correct message', async () => {

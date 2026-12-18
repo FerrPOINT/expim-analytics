@@ -1,6 +1,6 @@
 import { marketplaces, type ExpenseCategory, type Period, type SalesFilter } from '../shared/contracts.ts';
 
-export type View = 'overview' | 'operations' | 'inventory';
+export type View = 'overview' | 'operations' | 'inventory' | 'sources';
 export type DateRange = Required<Period>;
 
 export function readPeriod(search: string): DateRange | undefined {
@@ -24,7 +24,7 @@ export function periodUrl(range: DateRange) {
 
 export function readRoute(hash: string): { view: View; filter: SalesFilter } {
   const [path, query] = hash.replace(/^#/, '').split('?');
-  const view = path === 'operations' || path === 'inventory' ? path : 'overview';
+  const view = path === 'operations' || path === 'inventory' || path === 'sources' ? path : 'overview';
   const params = new URLSearchParams(query);
   const product = params.get('productId');
   const marketplace = params.get('marketplace');

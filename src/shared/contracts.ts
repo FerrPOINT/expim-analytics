@@ -70,6 +70,27 @@ export const DashboardSchema = Type.Object({
   closedThrough: nullableString
 });
 export const ClosePeriodInput = Type.Object({ through: date }, { additionalProperties: false });
+export const ReturnInput = Type.Object({ saleId: id, date, quantity: Type.Integer({ minimum: 1, maximum: 100000 }) }, { additionalProperties: false });
+export const ReturnSchema = Type.Object({ id: number, sale_id: number, date: string, quantity: number,
+  product: string, marketplace, revenue: number, cogs: number });
+export type ReturnRecord = Static<typeof ReturnSchema>;
+export const CorrectionHistorySchema = Type.Object({ id: number, occurred_at: string, actor: nullableString,
+  previous_data: string, next_data: string });
+export type CorrectionHistory = Static<typeof CorrectionHistorySchema>;
+export const SourceSchema = Type.Object({ id: number, version: number, marketplace, account: string, externalId: string, date: string,
+  status: Type.Union([Type.Literal('unlinked'), Type.Literal('changed'), Type.Literal('missing'), Type.Literal('difference'), Type.Literal('matched')]),
+  saleId: Type.Union([number, Type.Null()]), expectedRevenue: Type.Union([number, Type.Null()]),
+  expectedExpenses: Type.Union([number, Type.Null()]), actualRevenue: Type.Union([number, Type.Null()]), actualExpenses: Type.Union([number, Type.Null()]) });
+export type SourceRecord = Static<typeof SourceSchema>;
+export const SourceDetailSchema = Type.Object({ record: SourceSchema, payload: string });
+const controlAmount = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+export const SourceReconcileInput = Type.Object({ version: id, saleId: id, revenue: controlAmount, expenses: controlAmount }, { additionalProperties: false });
+export const SourceApplyInput = Type.Object({ version: id, saleId: Type.Union([id, Type.Null()]), sale: SaleInput,
+  revenue: controlAmount, expenses: controlAmount }, { additionalProperties: false });
+export type SourceApply = Static<typeof SourceApplyInput>;
+export const SourceCheckSchema = Type.Object({ id: number, marketplace, account: string, reportId: string, currency: string,
+  expected: string, actual: string, matches: Type.Boolean(), occurredAt: string });
+export type SourceCheck = Static<typeof SourceCheckSchema>;
 export const SaleDetailSchema = Type.Object({
   sale: SaleSchema, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema),
   revisions: Type.Array(Type.Object({ occurred_at: string, source_kind: string, source_id: number,

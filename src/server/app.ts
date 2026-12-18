@@ -9,6 +9,7 @@ import { InputError, ConflictError, NotFoundError } from './domain/errors.ts';
 import { operationRoutes } from './operations/routes.ts';
 import { reportRoutes } from './reports/routes.ts';
 import { protectApplication, type OperatorAccess } from './access.ts';
+import { marketplaceRoutes } from './marketplaces/routes.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { database: DatabaseSync }
@@ -107,6 +108,7 @@ export async function buildApp(options: Options = {}) {
   });
   reportRoutes(app, sessions ? 'demo' : options.exampleData ? 'example' : 'local');
   operationRoutes(app, options.access?.username);
+  if (!sessions && !options.exampleData) marketplaceRoutes(app, options.access?.username);
   app.get('/health', async () => ({ status: 'ok', revision: process.env.APP_REVISION ?? 'local' }));
   if (options.serveClient) await app.register(staticFiles, { root: resolve('dist/client'), prefix: '/', cacheControl: !options.access });
   app.addHook('onClose', async () => { sessions?.close(); });
