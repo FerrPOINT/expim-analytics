@@ -3,6 +3,8 @@ import { marketplaces } from './marketplaces.ts';
 export { marketplaces, type Marketplace } from './marketplaces.ts';
 
 const marketplace = Type.Union([Type.Literal(marketplaces[0]), Type.Literal(marketplaces[1])]);
+export const expenseCategory = Type.Union([Type.Literal('commission'), Type.Literal('logistics'), Type.Literal('advertising')]);
+export type ExpenseCategory = Static<typeof expenseCategory>;
 const id = Type.Integer({ minimum: 1, maximum: 2147483647 });
 const amount = Type.Integer({ minimum: 0, maximum: 100000000 });
 const date = Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' });
@@ -25,14 +27,14 @@ export type ReceiptInput = Static<typeof ReceiptInput>;
 export type SaleInput = Static<typeof SaleInput>;
 export type Period = Static<typeof Period>;
 export const SalesFilter = Type.Object({
-  productId: Type.Optional(id), marketplace: Type.Optional(marketplace)
+  productId: Type.Optional(id), marketplace: Type.Optional(marketplace), expenseCategory: Type.Optional(expenseCategory)
 }, { additionalProperties: false });
 export type SalesFilter = Static<typeof SalesFilter>;
 
 const number = Type.Number();
 const string = Type.String();
 const nullableString = Type.Union([string, Type.Null()]);
-const category = Type.Union([Type.Literal('commission'), Type.Literal('logistics'), Type.Literal('advertising')]);
+const category = expenseCategory;
 const totalFields = {
   revenue: number, cogs: number, expenses: number, profit: number,
   margin: Type.Union([number, Type.Null()]), quantity: number
@@ -48,22 +50,30 @@ export const AllocationSchema = Type.Object({
   sale_id: number, receipt_id: number, date: string, quantity: number, unit_cost: number, amount: number
 });
 export const ExpenseSchema = Type.Object({ sale_id: number, category, amount: number });
-export const ProductSchema = Type.Object({ id: number, sku: string, name: string });
+const mappings = { ozonId: nullableString, wildberriesId: nullableString };
+export const ProductSchema = Type.Object({ id: number, sku: string, name: string, ...mappings });
+export const MappingInput = Type.Object({ ozonId: Type.Union([Type.String({ minLength: 1, maxLength: 100 }), Type.Null()]),
+  wildberriesId: Type.Union([Type.String({ minLength: 1, maxLength: 100 }), Type.Null()]) }, { additionalProperties: false });
+export type MappingInput = Static<typeof MappingInput>;
 export const StockSchema = Type.Object({ id: number, product: string, quantity: number, value: number });
 export const LotSchema = Type.Object({
   id: number, product: string, date: string, quantity: number, unit_cost: number, value: number
 });
 export const DashboardSchema = Type.Object({
-  dataMode: Type.Union([Type.Literal('example'), Type.Literal('local')]),
+  dataMode: Type.Union([Type.Literal('example'), Type.Literal('demo'), Type.Literal('local')]),
   totals: Type.Object(totalFields),
-  byProduct: Type.Array(Type.Object({ id: number, sku: string, name: string, ...totalFields })),
+  byProduct: Type.Array(Type.Object({ id: number, sku: string, name: string, ...mappings, ...totalFields })),
   byMarketplace: Type.Array(Type.Object({ name: marketplace, ...totalFields })),
   recentSales: Type.Array(SaleSchema), stockValue: number,
   bounds: Type.Object({ first: nullableString, last: nullableString }),
-  expenseCategories: Type.Array(Type.Object({ category, amount: number }))
+  expenseCategories: Type.Array(Type.Object({ category, amount: number })),
+  closedThrough: nullableString
 });
+export const ClosePeriodInput = Type.Object({ through: date }, { additionalProperties: false });
 export const SaleDetailSchema = Type.Object({
-  sale: SaleSchema, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema)
+  sale: SaleSchema, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema),
+  revisions: Type.Array(Type.Object({ occurred_at: string, source_kind: string, source_id: number,
+    previous_cogs: number, next_cogs: number }))
 });
 export const InventorySchema = Type.Object({
   stock: Type.Array(StockSchema), lots: Type.Array(LotSchema), total: number

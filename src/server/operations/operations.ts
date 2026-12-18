@@ -4,6 +4,7 @@ import { allocateFifo } from './fifo.ts';
 import { InputError, NotFoundError } from '../domain/errors.ts';
 import { validDate } from '../domain/date.ts';
 import { marketplaces, type Marketplace } from '../../shared/contracts.ts';
+import { allocationSnapshot, assertOpenPeriod, recordAllocationChanges } from './history.ts';
 function integer(value: unknown, min: number, max: number, label: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max)
     throw new InputError(`Некорректное поле: ${label}`);
@@ -22,6 +23,8 @@ export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: 
   return withRequest(db, requestKey, [
     kind, product, date, quantity, price, kind === 'sale' ? input.marketplace : null, fees
   ], () => {
+    assertOpenPeriod(db, date);
+    const before = allocationSnapshot(db, product, date);
     let id: number;
     if (kind === 'receipt') {
       id = Number(db.prepare('INSERT INTO receipts(product_id,date,quantity,unit_cost) VALUES (?,?,?,?)')
@@ -32,7 +35,8 @@ export function addOperation(db: DatabaseSync, kind: 'receipt' | 'sale', input: 
       const insert = db.prepare('INSERT INTO expenses(sale_id,category,amount) VALUES (?,?,?)');
       for (const [category, amount] of fees) insert.run(id, category, amount);
     }
-    allocateFifo(db, product);
+    allocateFifo(db, product, date);
+    recordAllocationChanges(db, before, allocationSnapshot(db, product, date), { kind, id, key: requestKey, actor });
     return id;
   }, actor ? { actor, operation: kind } : undefined);
 }

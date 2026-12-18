@@ -36,5 +36,10 @@ function SaleCalculation({ detail }: { detail: import('../../shared/contracts.ts
       return expense && <div key={category}><span>{categoryName[category]}</span><strong>{money(expense.amount)}</strong></div>;
     })}</div>
     <div className="detail-total">Прибыль <strong>{money(sale.revenue - sale.cogs - sale.expenses)}</strong></div>
+    {!!detail.revisions.length && <><h3>История пересчёта FIFO</h3>
+      <div className="calculation-list">{detail.revisions.map((r, index) => <div key={index}>
+        <span>{new Date(r.occurred_at).toLocaleString('ru-RU')} · {r.source_kind === 'receipt' ? 'Поступление' : 'Продажа'} №{r.source_id}</span>
+        <strong>{money(r.previous_cogs)} → {money(r.next_cogs)}</strong>
+      </div>)}</div></>}
   </>;
 }

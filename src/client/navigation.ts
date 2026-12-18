@@ -1,4 +1,4 @@
-import { marketplaces, type Period, type SalesFilter } from '../shared/contracts.ts';
+import { marketplaces, type ExpenseCategory, type Period, type SalesFilter } from '../shared/contracts.ts';
 
 export type View = 'overview' | 'operations' | 'inventory';
 export type DateRange = Required<Period>;
@@ -28,12 +28,14 @@ export function readRoute(hash: string): { view: View; filter: SalesFilter } {
   const params = new URLSearchParams(query);
   const product = params.get('productId');
   const marketplace = params.get('marketplace');
+  const category = params.get('expenseCategory');
   const id = product && /^[1-9]\d*$/.test(product) ? Number(product) : 0;
   const filter: SalesFilter = {};
   if (view === 'operations') {
     if (Number.isSafeInteger(id) && id > 0 && id <= 2147483647) filter.productId = id;
     const match = marketplaces.find(item => item === marketplace);
     if (match) filter.marketplace = match;
+    if (category === 'commission' || category === 'logistics' || category === 'advertising') filter.expenseCategory = category as ExpenseCategory;
   }
   return { view, filter };
 }
@@ -43,6 +45,7 @@ export function routeHash(view: View, filter: SalesFilter = {}) {
   if (view === 'operations') {
     if (filter.productId) params.set('productId', String(filter.productId));
     if (filter.marketplace) params.set('marketplace', filter.marketplace);
+    if (filter.expenseCategory) params.set('expenseCategory', filter.expenseCategory);
   }
   return '#' + view + (params.size ? '?' + params.toString() : '');
 }

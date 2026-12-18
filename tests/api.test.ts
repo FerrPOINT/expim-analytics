@@ -34,8 +34,9 @@ test('HTTP validation, writes, report and conflict', async () => {
 test('public demo isolates sessions and rejects foreign writes', async () => {
   const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
   try {
-    const a = await app.inject({ url: '/api/dashboard' });
-    const b = await app.inject({ url: '/api/dashboard' });
+    const start = () => app.inject({ method: 'POST', url: '/api/demo/session', headers: { origin: 'https://test.azhukov-dev.ru' } });
+    const a = await start();
+    const b = await start();
     const cookieA = a.cookies[0].value;
     const cookieB = b.cookies[0].value;
     assert.notEqual(cookieA, cookieB);
@@ -75,7 +76,7 @@ test('demo writes cannot create a new session after expiry', async () => {
   const headers = { origin: 'https://test.azhukov-dev.ru', 'idempotency-key': randomUUID() };
   const payload = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 10000 };
   try {
-    const initial = await app.inject('/api/dashboard');
+    const initial = await app.inject({ method: 'POST', url: '/api/demo/session', headers });
     const cookie = initial.cookies[0].value;
     expectStatus(await app.inject({ method: 'POST', url: '/api/receipts', headers, payload }), 409);
     expectStatus(await app.inject({ method: 'POST', url: '/api/receipts', headers, payload,
@@ -86,7 +87,50 @@ test('demo writes cannot create a new session after expiry', async () => {
     try {
       expectStatus(await app.inject({ method: 'POST', url: '/api/receipts', headers, payload,
         cookies: { expim_demo: cookie } }), 409);
+      expectStatus(await app.inject({ url: '/api/dashboard', cookies: { expim_demo: cookie } }), 409);
     } finally { clock.mockRestore(); }
+  } finally { await app.close(); }
+});
+
+test('anonymous reads do not consume demo sessions and creation is bounded', async () => {
+  const app = await buildApp({ demoOrigin: 'https://test.example' });
+  const headers = { origin: 'https://test.example' };
+  try {
+    for (let i = 0; i < 101; i++) {
+      const read = await app.inject('/api/dashboard');
+      expectStatus(read, 200);
+      assert.equal(read.cookies.length, 0);
+    }
+    for (let i = 0; i < 80; i++)
+      expectStatus(await app.inject({ method: 'POST', url: '/api/demo/session', headers, remoteAddress: '127.0.1.' + (i + 1) }), 200);
+    expectStatus(await app.inject({ method: 'POST', url: '/api/demo/session', headers, remoteAddress: '127.0.2.1' }), 429);
+  } finally { await app.close(); }
+});
+
+test('limits new sessions per client and trusts only configured proxy addresses', async () => {
+  const app = await buildApp({ demoOrigin: 'https://test.example', trustedProxies: ['127.0.0.1'] });
+  const create = (remoteAddress: string, forwarded: string) => app.inject({ method: 'POST', url: '/api/demo/session',
+    remoteAddress, headers: { origin: 'https://test.example', 'x-forwarded-for': forwarded } });
+  try {
+    for (let i = 0; i < 3; i++) expectStatus(await create('127.0.0.1', '192.0.2.1'), 200);
+    expectStatus(await create('127.0.0.1', '192.0.2.1'), 429);
+    expectStatus(await create('127.0.0.1', '192.0.2.2'), 200);
+    for (let i = 0; i < 3; i++) expectStatus(await create('192.0.2.3', '192.0.2.' + (i + 4)), 200);
+    expectStatus(await create('192.0.2.3', '192.0.2.9'), 429);
+  } finally { await app.close(); }
+});
+
+test('demo reset releases the session and expired cookies require an explicit reset', async () => {
+  const app = await buildApp({ demoOrigin: 'https://test.example' });
+  const headers = { origin: 'https://test.example' };
+  try {
+    const start = () => app.inject({ method: 'POST', url: '/api/demo/session', headers });
+    const cookie = (await start()).cookies[0].value;
+    expectStatus(await app.inject({ method: 'POST', url: '/api/demo/session', headers, cookies: { expim_demo: cookie } }), 200);
+    expectStatus(await app.inject({ method: 'POST', url: '/api/demo/reset', headers, cookies: { expim_demo: cookie } }), 200);
+    expectStatus(await app.inject({ url: '/api/dashboard', cookies: { expim_demo: cookie } }), 409);
+    expectStatus(await app.inject({ method: 'POST', url: '/api/demo/session', headers, cookies: { expim_demo: cookie } }), 409);
+    expectStatus(await app.inject('/api/dashboard'), 200);
   } finally { await app.close(); }
 });
 

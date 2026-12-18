@@ -1,4 +1,4 @@
-import type { Dashboard, Inventory, Page, Period, ProductInput, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
+import type { Dashboard, Inventory, MappingInput, Page, Period, ProductInput, Receipt, ReceiptInput, Sale, SaleDetail, SaleInput, SalesFilter } from '../../shared/contracts.ts';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = AbortSignal.timeout(15000);
@@ -38,14 +38,46 @@ export function getSaleDetail(id: number, signal: AbortSignal) {
   return request<SaleDetail>('/api/sales/' + id, { signal });
 }
 export class OperationOutcomeUnknown extends Error {}
+type PendingWrite = { path: string; input: ReceiptInput | SaleInput | ProductInput | MappingInput | { through: string }; key: string; demo: boolean };
+const pendingKey = 'expim.pending-write';
+export function pendingWrite(): PendingWrite | null {
+  const value = localStorage.getItem(pendingKey);
+  return value ? JSON.parse(value) as PendingWrite : null;
+}
+function savePending(value: PendingWrite | null) {
+  if (value) localStorage.setItem(pendingKey, JSON.stringify(value));
+  else localStorage.removeItem(pendingKey);
+  window.dispatchEvent(new Event('expim-pending'));
+}
+export function discardPending() { savePending(null); }
+function clearPending(key: string) { if (pendingWrite()?.key === key) discardPending(); }
+export function recoverPending() {
+  const pending = pendingWrite();
+  if (!pending) throw new Error('Нет незавершённого запроса');
+  return write(pending.path, pending.input, pending.key, pending.demo);
+}
+export function closeAccountingPeriod(through: string, key: string, demo: boolean) {
+  return write('/api/period-closures', { through }, key, demo);
+}
+export function saveMappings(id: number, input: MappingInput, key: string, demo: boolean) {
+  return write('/api/products/' + id + '/mappings', input, key, demo);
+}
+export async function resetDemo() {
+  return request('/api/demo/reset', { method: 'POST' });
+}
 
-export function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput, key: string) {
-  return write(kind === 'receipt' ? '/api/receipts' : '/api/sales', input, key);
+export function createOperation(kind: 'receipt' | 'sale', input: ReceiptInput | SaleInput, key: string, demo = false) {
+  return write(kind === 'receipt' ? '/api/receipts' : '/api/sales', input, key, demo);
 }
-export function createProduct(input: ProductInput, key: string) {
-  return write('/api/products', input, key);
+export function createProduct(input: ProductInput, key: string, demo = false) {
+  return write('/api/products', input, key, demo);
 }
-async function write(path: string, input: ReceiptInput | SaleInput | ProductInput, key: string) {
+async function write(path: string, input: PendingWrite['input'], key: string, demo: boolean) {
+  const previous = pendingWrite();
+  if (previous && previous.key !== key) throw new Error('Сначала проверьте незавершённый запрос');
+  if (demo) await request('/api/demo/session', { method: 'POST' });
+  if (pendingWrite() && pendingWrite()?.key !== key) throw new Error('Сначала проверьте незавершённый запрос');
+  if (!previous) savePending({ path, input, key, demo });
   let response: Response;
   let body: { id?: number; error?: string };
   try {
@@ -60,6 +92,11 @@ async function write(path: string, input: ReceiptInput | SaleInput | ProductInpu
   }
   if (response.status >= 500 || response.status === 408 || (response.ok && !Number.isSafeInteger(body.id)))
     throw new OperationOutcomeUnknown('Результат сохранения неизвестен. Повторите проверку той же операции.');
-  if (!response.ok) throw new Error(body.error ?? 'Не удалось сохранить операцию');
+  if (!response.ok) {
+    if (previous) throw new OperationOutcomeUnknown(body.error ?? 'Результат предыдущего запроса неизвестен');
+    clearPending(key);
+    throw new Error(body.error ?? 'Не удалось сохранить операцию');
+  }
+  clearPending(key);
   return { id: body.id! };
 }

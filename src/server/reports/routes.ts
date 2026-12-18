@@ -5,7 +5,7 @@ import { Period, SalesFilter, DashboardSchema, ProductSchema, ReceiptSchema, Sal
   InventorySchema, SaleDetailSchema } from '../../shared/contracts.ts';
 import { dashboard, inventory, products, receiptsPage, saleDetail, salesPage } from './reports.ts';
 
-export function reportRoutes(app: FastifyInstance, exampleData: boolean) {
+export function reportRoutes(app: FastifyInstance, dataMode: 'demo' | 'example' | 'local') {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const paging = {
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
@@ -17,14 +17,14 @@ export function reportRoutes(app: FastifyInstance, exampleData: boolean) {
     Type.Object({ items: Type.Array(item), total: Type.Number() });
 
   api.get('/api/dashboard', { schema: { querystring: Period, response: { 200: DashboardSchema } } }, async request =>
-    ({ ...dashboard(request.database, request.query.from, request.query.to), dataMode: exampleData ? 'example' as const : 'local' as const }));
+    ({ ...dashboard(request.database, request.query.from, request.query.to), dataMode }));
   api.get('/api/products', { schema: { response: { 200: Type.Array(ProductSchema) } } }, async request =>
     products(request.database));
   api.get('/api/receipts', { schema: { querystring: listPeriod, response: { 200: page(ReceiptSchema) } } }, async request =>
     receiptsPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset));
   api.get('/api/sales', { schema: { querystring: salesPeriod, response: { 200: page(SaleSchema) } } }, async request =>
     salesPage(request.database, request.query.from, request.query.to, request.query.limit, request.query.offset,
-      { productId: request.query.productId, marketplace: request.query.marketplace }));
+      { productId: request.query.productId, marketplace: request.query.marketplace, expenseCategory: request.query.expenseCategory }));
   api.get('/api/inventory', { schema: {
     querystring: Type.Object({ to: Type.Optional(Period.properties.to), ...paging }, { additionalProperties: false }),
     response: { 200: InventorySchema }

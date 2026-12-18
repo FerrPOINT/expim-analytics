@@ -13,7 +13,7 @@ import { protectApplication, type OperatorAccess } from './access.ts';
 declare module 'fastify' {
   interface FastifyRequest { database: DatabaseSync }
 }
-type Options = { database?: DatabaseSync; demoOrigin?: string; access?: OperatorAccess; exampleData?: boolean; serveClient?: boolean; logger?: boolean };
+type Options = { database?: DatabaseSync; demoOrigin?: string; access?: OperatorAccess; exampleData?: boolean; serveClient?: boolean; logger?: boolean; trustedProxies?: string[] };
 export async function buildApp(options: Options = {}) {
   if (options.access && (options.demoOrigin || options.exampleData)) throw new Error('Operator access cannot be combined with demo data');
   if (options.demoOrigin !== undefined) {
@@ -22,7 +22,7 @@ export async function buildApp(options: Options = {}) {
       throw new Error('DEMO_ORIGIN must be an HTTP(S) origin without a path');
   }
   const app = Fastify({
-    logger: options.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, bodyLimit: 16384, trustProxy: false,
+    logger: options.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, bodyLimit: 16384, trustProxy: options.trustedProxies ?? false,
     ajv: { customOptions: { removeAdditional: false } }
   });
   const sessions = options.demoOrigin ? new DemoSessions() : undefined;
@@ -31,7 +31,7 @@ export async function buildApp(options: Options = {}) {
   if (sessions) await app.register(rateLimit, {
     max: 180, timeWindow: '1 minute',
     allowList: request => !request.url.startsWith('/api/'),
-    keyGenerator: request => sessions.has(request.cookies.expim_demo)
+      keyGenerator: request => sessions.has(request.cookies.expim_demo)
       ? 'session:' + request.cookies.expim_demo : 'ip:' + request.ip
   });
   if (options.access) {
@@ -47,21 +47,21 @@ export async function buildApp(options: Options = {}) {
     if (sessions && !readOnly && request.headers.origin !== options.demoOrigin)
       return reply.code(403).send({ error: 'Недопустимый источник запроса' });
     if (sessions) {
-      let session;
-      try { session = sessions.get(request.cookies.expim_demo, readOnly); }
-      catch (error) {
-        if (error instanceof DemoSessionExpiredError) return reply.code(409).send({ error: error.message });
-        return reply.code(503).send({ error: 'Демо временно заполнено' });
+      if (request.url === '/api/demo/session' || request.url === '/api/demo/reset') return;
+      const id = request.cookies.expim_demo;
+      if (!id && readOnly) request.database = sessions.publicDatabase;
+      else {
+        try { request.database = sessions.get(id).db; }
+        catch (error) {
+          if (error instanceof DemoSessionExpiredError) return reply.code(409).send({ error: error.message });
+          return reply.code(503).send({ error: 'Демо временно заполнено' });
+        }
       }
-      request.database = session.db;
       const key = request.headers['idempotency-key'];
-      const replay = typeof key === 'string' && session.db.prepare('SELECT 1 FROM operation_requests WHERE request_key = ?').get(key);
-      if (request.method === 'POST' && !replay && Number(session.db.prepare(
+      const replay = typeof key === 'string' && request.database.prepare('SELECT 1 FROM operation_requests WHERE request_key = ?').get(key);
+      if (request.method === 'POST' && /^\/api\/(products|receipts|sales)$/.test(request.url) && !replay && Number(request.database.prepare(
         'SELECT (SELECT COUNT(*) FROM receipts) + (SELECT COUNT(*) FROM sales) + (SELECT COUNT(*) FROM products) AS n'
       ).get()!.n) >= 500) return reply.code(429).send({ error: 'Достигнут лимит операций демо' });
-      reply.setCookie('expim_demo', session.id, {
-        path: '/', httpOnly: true, sameSite: 'lax', secure: options.demoOrigin!.startsWith('https:'), maxAge: 1800
-      });
     } else {
       if (!options.access && !readOnly && request.headers.origin &&
           (!URL.canParse(request.headers.origin) || new URL(request.headers.origin).host !== request.headers.host))
@@ -70,6 +70,31 @@ export async function buildApp(options: Options = {}) {
     }
     reply.header('Cache-Control', 'no-store');
   });
+  if (sessions) {
+    const creationLimit = app.createRateLimit({ max: 80, timeWindow: 30 * 60 * 1000, keyGenerator: () => 'demo-session-creation' });
+    const clientCreationLimit = app.createRateLimit({ max: 3, timeWindow: 5 * 60 * 1000, keyGenerator: request => 'demo-create:' + request.ip });
+    app.post('/api/demo/session', async (request, reply) => {
+      if (request.cookies.expim_demo) {
+        try { sessions.get(request.cookies.expim_demo); return { status: 'ok' }; }
+        catch { return reply.code(409).send({ error: 'Демо-сессия истекла. Начните новую сессию.' }); }
+      }
+      const clientLimit = await clientCreationLimit(request);
+      if (!clientLimit.isAllowed && clientLimit.isExceeded) return reply.code(429).send({ error: 'Слишком много новых демо-сессий' });
+      const limit = await creationLimit(request);
+      if (!limit.isAllowed && limit.isExceeded) return reply.code(429).send({ error: 'Лимит новых демо-сессий исчерпан' });
+      try {
+        const session = sessions.get(undefined, true);
+        reply.setCookie('expim_demo', session.id, { path: '/', httpOnly: true, sameSite: 'lax',
+          secure: options.demoOrigin!.startsWith('https:'), maxAge: 86400 });
+        return { status: 'ok' };
+      } catch { return reply.code(503).send({ error: 'Демо временно заполнено' }); }
+    });
+    app.post('/api/demo/reset', async (request, reply) => {
+      sessions.reset(request.cookies.expim_demo);
+      reply.clearCookie('expim_demo', { path: '/' });
+      return { status: 'ok' };
+    });
+  }
   app.setErrorHandler((error, _request, reply) => {
     if (!(error instanceof Error)) return reply.code(500).send({ error: 'Внутренняя ошибка сервера' });
     if (error instanceof ConflictError) return reply.code(409).send({ error: error.message });
@@ -80,7 +105,7 @@ export async function buildApp(options: Options = {}) {
     app.log.error(error);
     return reply.code(500).send({ error: 'Внутренняя ошибка сервера' });
   });
-  reportRoutes(app, !!sessions || !!options.exampleData);
+  reportRoutes(app, sessions ? 'demo' : options.exampleData ? 'example' : 'local');
   operationRoutes(app, options.access?.username);
   app.get('/health', async () => ({ status: 'ok', revision: process.env.APP_REVISION ?? 'local' }));
   if (options.serveClient) await app.register(staticFiles, { root: resolve('dist/client'), prefix: '/', cacheControl: !options.access });

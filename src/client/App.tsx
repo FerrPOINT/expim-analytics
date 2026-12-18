@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import type { Dashboard, Period, SalesFilter } from '../shared/contracts.ts';
-import { getDashboard } from './data/client.ts';
+import { discardPending, getDashboard, pendingWrite, recoverPending, resetDemo } from './data/client.ts';
 import { Icon, localToday } from './components/ui.tsx';
 import { SaleDetail } from './components/SalesTable.tsx';
 import { OperationForm } from './components/OperationForm.tsx';
 import { ProductForm } from './components/ProductForm.tsx';
+import { PeriodClosure } from './components/PeriodClosure.tsx';
+import { Catalog } from './components/Catalog.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Operations } from './pages/Operations.tsx';
 import { Inventory } from './pages/Inventory.tsx';
@@ -24,7 +26,9 @@ export function App() {
   const [error, setError] = useState('');
   const [periodError, setPeriodError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [modal, setModal] = useState<'operation' | 'product' | number | null>(null);
+  const [modal, setModal] = useState<'operation' | 'product' | 'catalog' | 'closure' | number | null>(null);
+  const [pending, setPending] = useState(() => !!pendingWrite());
+  const [recovering, setRecovering] = useState(false);
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -35,6 +39,12 @@ export function App() {
   const defaultRange = useRef<DateRange | undefined>(undefined);
   const pendingRange = useRef<string | null>(null);
   const rangeKey = (range: DateRange) => range.from + '/' + range.to;
+  useEffect(() => {
+    const sync = () => setPending(!!pendingWrite());
+    window.addEventListener('expim-pending', sync);
+    window.addEventListener('storage', sync);
+    return () => { window.removeEventListener('expim-pending', sync); window.removeEventListener('storage', sync); };
+  }, []);
   async function load(next?: Required<Period>) {
     lastRequest.current = next;
     pendingRange.current = next ? rangeKey(next) : 'default';
@@ -109,6 +119,22 @@ export function App() {
     const refreshed = await load(period);
     setNotice(refreshed ? 'Товар сохранён.' : 'Товар сохранён. Не удалось обновить отчёт.');
   }
+  async function recover() {
+    setRecovering(true);
+    try {
+      await recoverPending();
+      setRevision(n => n + 1);
+      const refreshed = await load(period);
+      setNotice(refreshed ? 'Результат запроса подтверждён.' : 'Результат подтверждён. Не удалось обновить отчёт.');
+    }
+    catch (e) { setNotice(e instanceof Error ? e.message : 'Не удалось проверить запрос'); }
+    finally { setRecovering(false); }
+  }
+  async function reset() {
+    if (pending || !window.confirm('Начать новое демо? Изменения текущей сессии будут удалены.')) return;
+    try { await resetDemo(); setError(''); await load(); }
+    catch (e) { setNotice(e instanceof Error ? e.message : 'Не удалось сбросить демо'); }
+  }
   return <div className="shell">
     <aside className="sidebar">
       <a className="brand" href={routeHash('overview')} aria-label="EXPIM — перейти к обзору"
@@ -123,12 +149,24 @@ export function App() {
     </aside>
     <main>
       <header className="topbar"><div className="breadcrumb">Аналитика <span>/</span> <b>{views[view].label}</b></div>
-        <div className="topbar-actions"><button className="secondary" disabled={!data} onClick={() => setModal('product')}><Icon name="plus"/>Добавить товар</button>
-        <button className="primary" disabled={!data?.byProduct.length} onClick={() => setModal('operation')}><Icon name="plus"/>Добавить операцию</button></div></header>
+        <div className="topbar-actions">
+          <button className="secondary" disabled={!data || pending} onClick={() => setModal('catalog')}>Каталог</button>
+          <button className="secondary" disabled={!data || pending} onClick={() => setModal('closure')}>Закрыть период</button>
+          <button className="secondary" disabled={!data || pending} onClick={() => setModal('product')}><Icon name="plus"/>Добавить товар</button>
+          <button className="primary" disabled={!data?.byProduct.length || pending} onClick={() => setModal('operation')}><Icon name="plus"/>Добавить операцию</button></div></header>
       <div className="content">
         <div className="page-heading"><span className="eyebrow">УПРАВЛЕНЧЕСКАЯ АНАЛИТИКА</span>
           <h1 ref={heading} tabIndex={-1}>{views[view].title}</h1><p>{views[view].description}</p></div>
-        {data?.dataMode === 'example' && <div className="example-note" role="status">Учебные данные из задания. Изменения хранятся временно.</div>}
+        {(data?.dataMode === 'example' || data?.dataMode === 'demo') && <div className="example-note" role="status">Учебные данные из задания. Изменения хранятся временно.</div>}
+        {(data?.dataMode === 'demo' || error.includes('Демо-сессия')) &&
+          <button className="text-button" disabled={pending} onClick={() => void reset()}>Начать новое демо</button>}
+        {data?.closedThrough && <p className="period-hint">Период закрыт по {data.closedThrough} включительно.</p>}
+        {pending && !modal && <div className="error" role="alert">Есть запрос с неизвестным результатом. Проверьте его перед новой записью.{' '}
+          <details><summary>Данные запроса</summary><pre>{JSON.stringify(pendingWrite()?.input, null, 2)}</pre></details>
+          <button className="text-button" disabled={recovering} onClick={() => void recover()}>Проверить запрос</button>{' '}
+          <button className="text-button" disabled={recovering} onClick={() => {
+            if (window.confirm('Удалить сохранённый запрос? Сначала убедитесь, что операция отсутствует в журнале.')) discardPending();
+          }}>Удалить сохранённый запрос</button></div>}
         <form className="period" aria-label={view === 'inventory' ? 'Дата остатков' : 'Период отчёта'} onSubmit={apply}><Icon name="calendar"/>
           {view !== 'inventory' && <><label>С <input type="date" required value={draft.from} aria-invalid={!!periodError} onChange={e => { setPeriodError(''); setDraft({ ...draft, from: e.target.value }); }}/></label>
           <span>—</span></>}<label>{view === 'inventory' ? 'На дату' : 'По'} <input type="date" required value={draft.to} aria-invalid={!!periodError} onChange={e => { setPeriodError(''); setDraft({ ...draft, to: e.target.value }); }}/></label>
@@ -153,8 +191,10 @@ export function App() {
         </div>}
       </div>
     </main>
-    {modal === 'operation' && data && <OperationForm products={data.byProduct} date={localToday()} onClose={() => setModal(null)} onSaved={saved}/>}
-    {modal === 'product' && <ProductForm onClose={() => setModal(null)} onSaved={productSaved}/>}
+    {modal === 'operation' && data && <OperationForm products={data.byProduct} date={localToday()} demo={data.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={saved}/>}
+    {modal === 'product' && <ProductForm demo={data?.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={productSaved}/>}
+    {modal === 'catalog' && data && <Catalog products={data.byProduct} demo={data.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={productSaved}/>}
+    {modal === 'closure' && data && <PeriodClosure demo={data.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={productSaved}/>}
     {typeof modal === 'number' && <SaleDetail key={modal} id={modal} onClose={() => setModal(null)}/>}
   </div>;
 }

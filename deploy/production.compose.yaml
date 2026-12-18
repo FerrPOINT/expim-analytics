@@ -28,6 +28,7 @@ services:
       APP_ORIGIN: ${EXPIM_ORIGIN:?Set EXPIM_ORIGIN}
       OPERATOR_USER: ${EXPIM_OPERATOR:?Set EXPIM_OPERATOR}
       OPERATOR_PASSWORD_FILE: /run/secrets/operator_password
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
     secrets:
       - operator_password
     volumes:

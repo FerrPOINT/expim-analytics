@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { initializeDatabase, openDatabase, transaction } from '../src/server/database/connection.ts';
+import { initializeDatabase, openDatabase, schemaVersion, transaction } from '../src/server/database/connection.ts';
 import { seed } from '../src/server/database/seed.ts';
 import { DemoSessions } from '../src/server/demo.ts';
 
@@ -11,7 +11,7 @@ test('registers an existing matching schema and preserves its data', () => {
     initializeDatabase(db);
     seed(db);
     seed(db);
-    db.exec('DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 0');
+    db.exec('DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 0');
     expect(initializeDatabase(db)).toBe(false);
     expect(db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
     expect(db.prepare('PRAGMA foreign_keys').get()!.foreign_keys).toBe(1);
@@ -47,9 +47,9 @@ test('migrates version 1 without changing existing operations', () => {
   try {
     initializeDatabase(db);
     seed(db);
-    db.exec('DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 1');
+    db.exec('DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; DROP TABLE operation_requests; PRAGMA user_version = 1');
     expect(initializeDatabase(db)).toBe(false);
-    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(3);
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(schemaVersion);
     expect(db.prepare('SELECT COUNT(*) AS n FROM sales').get()!.n).toBe(3);
     expect(db.prepare('SELECT COUNT(*) AS n FROM operation_requests').get()!.n).toBe(0);
     expect(initializeDatabase(db)).toBe(false);
@@ -60,9 +60,9 @@ test('migrates version 2 without changing idempotency records', () => {
   const db = openDatabase(':memory:');
   try {
     initializeDatabase(db);
-    db.exec("DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; PRAGMA user_version = 2; INSERT INTO operation_requests VALUES ('key','hash',42)");
+    db.exec("DROP TABLE fifo_revisions; DROP TABLE period_closures; DROP TABLE mapping_revisions; DROP INDEX sales_report_date; DROP INDEX receipts_report_date; DROP TABLE audit_events; PRAGMA user_version = 2; INSERT INTO operation_requests VALUES ('key','hash',42)");
     expect(initializeDatabase(db)).toBe(false);
-    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(3);
+    expect(db.prepare('PRAGMA user_version').get()!.user_version).toBe(schemaVersion);
     expect(db.prepare("SELECT operation_id FROM operation_requests WHERE request_key='key'").get()!.operation_id).toBe(42);
     expect(db.prepare('SELECT COUNT(*) AS n FROM audit_events').get()!.n).toBe(0);
   } finally { db.close(); }
@@ -86,16 +86,16 @@ test('demo sessions expire, isolate databases and enforce capacity', () => {
   vi.useFakeTimers();
   const sessions = new DemoSessions();
   try {
-    const first = sessions.get();
+    const first = sessions.get(undefined, true);
     expect(sessions.get(first.id).id).toBe(first.id);
     first.db.exec("INSERT INTO products VALUES (3,'SKU-C','Товар В')");
-    const second = sessions.get();
+    const second = sessions.get(undefined, true);
     expect(second.db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
-    for (let i = 2; i < 100; i++) sessions.get();
-    expect(() => sessions.get()).toThrow('Demo capacity reached');
+    for (let i = 2; i < 100; i++) sessions.get(undefined, true);
+    expect(() => sessions.get(undefined, true)).toThrow('Demo capacity reached');
     vi.advanceTimersByTime(30 * 60 * 1000 + 1);
-    const fresh = sessions.get(first.id);
+    expect(() => sessions.get(first.id)).toThrow('Демо-сессия истекла');
+    const fresh = sessions.get(undefined, true);
     expect(fresh.id).not.toBe(first.id);
-    expect(fresh.db.prepare('SELECT COUNT(*) AS n FROM products').get()!.n).toBe(2);
   } finally { sessions.close(); }
 });

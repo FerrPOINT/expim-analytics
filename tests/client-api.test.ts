@@ -1,8 +1,10 @@
-import { afterEach, expect, test, vi } from 'vitest';
-import { createOperation, createProduct, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown } from '../src/client/data/client.ts';
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createOperation, createProduct, getDashboard, getInventory, getReceipts, getSaleDetail, getSales, OperationOutcomeUnknown, pendingWrite, recoverPending, resetDemo } from '../src/client/data/client.ts';
 import { sampleDashboard } from './client-fixture.ts';
 
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => localStorage.clear());
 
 test('encodes period and forwards cancellation to fetch', async () => {
   const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => sampleDashboard });
@@ -41,6 +43,39 @@ test('network failures and server errors leave the operation outcome unknown', a
   const input = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 };
   for (let i = 0; i < 3; i++)
     await expect(createOperation('receipt', input, 'key')).rejects.toBeInstanceOf(OperationOutcomeUnknown);
+});
+
+test('persists an uncertain write and recovers it with the original key', async () => {
+  const fetcher = vi.fn().mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: 8 }) });
+  vi.stubGlobal('fetch', fetcher);
+  const input = { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 };
+  await expect(createOperation('receipt', input, 'original-key')).rejects.toBeInstanceOf(OperationOutcomeUnknown);
+  expect(pendingWrite()).toMatchObject({ key: 'original-key', input });
+  await expect(createOperation('receipt', input, 'other-key')).rejects.toThrow('незавершённый');
+  await expect(recoverPending()).resolves.toEqual({ id: 8 });
+  expect(fetcher.mock.calls[0][1].headers).toEqual(fetcher.mock.calls[1][1].headers);
+  expect(pendingWrite()).toBeNull();
+});
+
+test('handles read cancellation, unavailable services and empty recovery', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  await expect(getDashboard({}, controller.signal)).rejects.toThrow('offline');
+  await expect(getDashboard()).rejects.toThrow('Не удалось получить данные');
+  expect(() => recoverPending()).toThrow('Нет незавершённого запроса');
+});
+
+test('creates a demo session before writing and reports failed resets', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ok' }) })
+    .mockResolvedValueOnce({ ok: true, status: 201, json: async () => ({ id: 2 }) })
+    .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Ошибка сброса' }) });
+  vi.stubGlobal('fetch', fetcher);
+  await createProduct({ sku: 'A', name: 'A' }, 'key', true);
+  expect(fetcher.mock.calls[0][0]).toBe('/api/demo/session');
+  await expect(resetDemo()).rejects.toThrow('Ошибка сброса');
 });
 
 test('posts a product to the catalog endpoint', async () => {

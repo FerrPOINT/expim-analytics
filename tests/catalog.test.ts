@@ -42,7 +42,7 @@ test('public demo explicitly identifies the task example', async () => {
   const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
   try {
     const report = (await app.inject('/api/dashboard')).json();
-    expect(report.dataMode).toBe('example');
+    expect(report.dataMode).toBe('demo');
     expect(report.totals.profit).toBe(161000);
   } finally { await app.close(); }
 });

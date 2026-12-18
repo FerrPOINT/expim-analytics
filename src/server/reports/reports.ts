@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { validDate } from '../domain/date.ts';
 import { InputError, NotFoundError } from '../domain/errors.ts';
+import { closedThrough } from '../operations/history.ts';
 import { type Dashboard, type Expense, type Inventory, type Page,
   type Product, type Receipt, type Sale, type SaleDetail, type SalesFilter, type Totals } from '../../shared/contracts.ts';
 
@@ -31,7 +32,10 @@ function totals(rows: Pick<Sale, 'revenue' | 'cogs' | 'expenses' | 'quantity'>[]
 }
 
 export function products(db: DatabaseSync): Product[] {
-  return db.prepare('SELECT id, sku, name FROM products ORDER BY id').all() as Product[];
+  return db.prepare(`SELECT p.id, p.sku, p.name, oz.external_id AS ozonId, wb.external_id AS wildberriesId
+    FROM products p LEFT JOIN marketplace_products oz ON oz.product_id = p.id AND oz.marketplace = 'Ozon'
+    LEFT JOIN marketplace_products wb ON wb.product_id = p.id AND wb.marketplace = 'Wildberries'
+    ORDER BY p.id`).all() as Product[];
 }
 
 export function salesPage(db: DatabaseSync, from?: string, to?: string, limit = 50, offset = 0, filter: SalesFilter = {}): Page<Sale> {
@@ -40,6 +44,10 @@ export function salesPage(db: DatabaseSync, from?: string, to?: string, limit = 
   const params: (string | number)[] = [range.from, range.to];
   if (filter.productId !== undefined) { conditions.push('s.product_id = ?'); params.push(filter.productId); }
   if (filter.marketplace !== undefined) { conditions.push('s.marketplace = ?'); params.push(filter.marketplace); }
+  if (filter.expenseCategory !== undefined) {
+    conditions.push('EXISTS (SELECT 1 FROM expenses e WHERE e.sale_id = s.id AND e.category = ? AND e.amount > 0)');
+    params.push(filter.expenseCategory);
+  }
   const where = conditions.length ? ' AND ' + conditions.join(' AND ') : '';
   const items = db.prepare(`SELECT * FROM (${salesQuery}${where}) ORDER BY date DESC, id DESC LIMIT ? OFFSET ?`)
     .all(...params, limit, offset) as Sale[];
@@ -65,7 +73,15 @@ export function saleDetail(db: DatabaseSync, id: number): SaleDetail {
     a.quantity * r.unit_cost AS amount FROM allocations a JOIN receipts r ON r.id = a.receipt_id
     WHERE a.sale_id = ? ORDER BY r.date, r.id`).all(id) as SaleDetail['allocations'];
   const expenses = db.prepare('SELECT * FROM expenses WHERE sale_id = ? ORDER BY category').all(id) as Expense[];
-  return { sale, allocations, expenses };
+  const rows = db.prepare(`SELECT occurred_at, source_kind, source_id, previous_allocations, next_allocations
+    FROM fifo_revisions WHERE sale_id = ? ORDER BY id`).all(id) as {
+      occurred_at: string; source_kind: string; source_id: number; previous_allocations: string; next_allocations: string
+    }[];
+  const cost = (json: string) => (JSON.parse(json) as { quantity: number; unit_cost: number }[])
+    .reduce((sum, row) => safeSum(sum, row.quantity * row.unit_cost), 0);
+  const revisions = rows.map(row => ({ occurred_at: row.occurred_at, source_kind: row.source_kind,
+    source_id: row.source_id, previous_cogs: cost(row.previous_allocations), next_cogs: cost(row.next_allocations) }));
+  return { sale, allocations, expenses, revisions };
 }
 
 function stockAt(db: DatabaseSync, to: string) {
@@ -107,7 +123,7 @@ export function dashboard(db: DatabaseSync, from?: string, to?: string): Omit<Da
     productGroups.set(row.product_id, rows);
   }
   const byProduct = products(db).map(p => ({
-    id: p.id, sku: p.sku, name: p.name, ...totals(productGroups.get(p.id) ?? [])
+    ...p, ...totals(productGroups.get(p.id) ?? [])
   }));
   const activeMarketplaces = [...new Set(grouped.map(row => row.marketplace))].sort();
   const byMarketplace = activeMarketplaces.map(name => ({
@@ -119,7 +135,7 @@ export function dashboard(db: DatabaseSync, from?: string, to?: string): Omit<Da
   const bounds = db.prepare(`SELECT MIN(date) AS first, MAX(date) AS last FROM
     (SELECT date FROM receipts UNION ALL SELECT date FROM sales)`).get() as Dashboard['bounds'];
   return {
-    totals: totals(grouped), byProduct, byMarketplace, expenseCategories, bounds,
+    totals: totals(grouped), byProduct, byMarketplace, expenseCategories, bounds, closedThrough: closedThrough(db),
     stockValue: stockAt(db, range.to).reduce((sum, item) => safeSum(sum, item.value), 0),
     recentSales: salesPage(db, range.from, range.to, 5).items
   };

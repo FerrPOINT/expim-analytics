@@ -19,7 +19,7 @@ function report(from?: string, to?: string) {
   if (from && to) {
     const zero = { revenue: 0, cogs: 0, expenses: 0, profit: 0, margin: null, quantity: 0 };
     data.totals = zero;
-    data.byProduct = data.byProduct.map(p => ({ id: p.id, sku: p.sku, name: p.name, ...zero }));
+    data.byProduct = data.byProduct.map(p => ({ ...p, ...zero }));
     data.byMarketplace = data.byMarketplace.map(p => ({ name: p.name, ...zero }));
     data.recentSales = []; data.stockValue = 0; data.expenseCategories = [];
   }
@@ -43,6 +43,74 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('analytics interface', () => {
+  test('opens catalog and closure and drills down from expense categories', async () => {
+    const user = userEvent.setup();
+    render(<App/>);
+    await screen.findByText('1 610 ₽');
+    await user.click(screen.getByRole('button', { name: 'Каталог' }));
+    await screen.findByRole('heading', { name: 'Каталог товаров' });
+    await user.click(screen.getByRole('button', { name: 'Закрыть' }));
+    await user.click(screen.getByRole('button', { name: 'Закрыть период' }));
+    await screen.findByRole('heading', { name: 'Закрыть период' });
+    await user.click(screen.getByRole('button', { name: 'Закрыть' }));
+    await user.click(screen.getByRole('button', { name: 'Комиссия' }));
+    await waitFor(() => expect(getSales).toHaveBeenLastCalledWith(expect.anything(), 0, expect.any(AbortSignal),
+      { expenseCategory: 'commission' }));
+    expect(window.location.hash).toContain('expenseCategory=commission');
+  });
+
+  test('requires confirmation before discarding an unconfirmed request', async () => {
+    localStorage.setItem('expim.pending-write', JSON.stringify({
+      path: '/api/sales', input: { productId: 1 }, key: 'key', demo: false
+    }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      const user = userEvent.setup();
+      render(<App/>);
+      await screen.findByText('1 610 ₽');
+      const discard = screen.getByRole('button', { name: 'Удалить сохранённый запрос' });
+      await user.click(discard);
+      expect(localStorage.getItem('expim.pending-write')).not.toBeNull();
+      await user.click(discard);
+      expect(localStorage.getItem('expim.pending-write')).toBeNull();
+    } finally { confirm.mockRestore(); localStorage.clear(); }
+  });
+
+  test('recovers a stored write before allowing new operations', async () => {
+    localStorage.setItem('expim.pending-write', JSON.stringify({
+      path: '/api/receipts', input: { productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 100 },
+      key: 'original-key', demo: false
+    }));
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ id: 8 }) });
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      const user = userEvent.setup();
+      render(<App/>);
+      await screen.findByText('1 610 ₽');
+      expect(screen.getByRole('button', { name: 'Добавить операцию' })).toHaveProperty('disabled', true);
+      await user.click(screen.getByRole('button', { name: 'Проверить запрос' }));
+      await screen.findByText('Результат запроса подтверждён.');
+      expect(localStorage.getItem('expim.pending-write')).toBeNull();
+      expect(fetcher.mock.calls[0][1].headers['Idempotency-Key']).toBe('original-key');
+    } finally { localStorage.clear(); vi.unstubAllGlobals(); }
+  });
+
+  test('starts a new demo only after explicit confirmation', async () => {
+    vi.mocked(getDashboard).mockResolvedValue({ ...report(), dataMode: 'demo' });
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ status: 'ok' }) });
+    vi.stubGlobal('fetch', fetcher);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      const user = userEvent.setup();
+      render(<App/>);
+      const reset = await screen.findByRole('button', { name: 'Начать новое демо' });
+      await user.click(reset);
+      expect(fetcher).not.toHaveBeenCalled();
+      await user.click(reset);
+      await waitFor(() => expect(fetcher).toHaveBeenCalledWith('/api/demo/reset', expect.objectContaining({ method: 'POST' })));
+    } finally { confirm.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
   test('returns to the overview from the brand link while preserving the report period', async () => {
     window.history.replaceState(null, '', '/?from=2026-12-01&to=2026-12-07#inventory');
     const user = userEvent.setup();
@@ -69,7 +137,7 @@ describe('analytics interface', () => {
     await user.type(screen.getByLabelText('Внутренний SKU'), 'SKU-42');
     await user.click(screen.getByRole('button', { name: 'Сохранить товар' }));
     await screen.findByText('Товар сохранён.');
-    expect(createProduct).toHaveBeenCalledWith({ name: 'Чайник', sku: 'SKU-42' }, expect.any(String));
+    expect(createProduct).toHaveBeenCalledWith({ name: 'Чайник', sku: 'SKU-42' }, expect.any(String), false);
   });
 
   test('retries uncertain product writes with the same mappings and key', async () => {
@@ -181,7 +249,7 @@ describe('analytics interface', () => {
     await screen.findByText('Операция сохранена. Показатели пересчитаны.');
     expect(createOperation).toHaveBeenCalledWith('receipt', {
       productId: 1, date: localToday(), quantity: 1, unitAmount: 90000
-    }, expect.any(String));
+    }, expect.any(String), false);
     expect(getDashboard).toHaveBeenCalledTimes(2);
   });
 
@@ -203,7 +271,7 @@ describe('analytics interface', () => {
     await within(dialog).findByRole('alert');
     expect(createOperation).toHaveBeenCalledWith('sale', expect.objectContaining({
       marketplace: 'Wildberries', unitAmount: 150000, commission: 0, logistics: 0, advertising: 0
-    }), expect.any(String));
+    }), expect.any(String), false);
     await user.click(within(dialog).getByRole('button', { name: 'Закрыть' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });

@@ -2,6 +2,7 @@ import type { Dashboard, Inventory, Receipt, Allocation, Expense, SaleDetail } f
 
 export const sampleDashboard: Dashboard = {
   dataMode: 'example',
+  closedThrough: null,
   "bounds": {
     "first": "2026-12-01",
     "last": "2026-12-07"
@@ -33,6 +34,7 @@ export const sampleDashboard: Dashboard = {
       "id": 1,
       "sku": "A",
       "name": "Товар А",
+      ozonId: 'OZ-A', wildberriesId: 'WB-A',
       "revenue": 450000,
       "cogs": 280000,
       "expenses": 85000,
@@ -44,6 +46,7 @@ export const sampleDashboard: Dashboard = {
       "id": 2,
       "sku": "B",
       "name": "Товар Б",
+      ozonId: 'OZ-B', wildberriesId: 'WB-B',
       "revenue": 240000,
       "cogs": 120000,
       "expenses": 44000,
@@ -254,4 +257,4 @@ export const sampleExpenses: Expense[] = [
     "amount": 8000
   }
 ];
-export function sampleDetail(id: number): SaleDetail { return { sale: sampleDashboard.recentSales.find(s => s.id === id)!, allocations: sampleAllocations.filter(a => a.sale_id === id), expenses: sampleExpenses.filter(e => e.sale_id === id) }; }
+export function sampleDetail(id: number): SaleDetail { return { sale: sampleDashboard.recentSales.find(s => s.id === id)!, allocations: sampleAllocations.filter(a => a.sale_id === id), expenses: sampleExpenses.filter(e => e.sale_id === id), revisions: [] }; }

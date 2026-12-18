@@ -72,8 +72,10 @@ test('public demo limits requests and rejects cross-origin writes', async () => 
     const denied = await app.inject({ method: 'POST', url: '/api/sales',
       headers: { origin: 'https://other.example' }, payload: {} });
     expect(denied.statusCode).toBe(403);
+    const session = await app.inject({ method: 'POST', url: '/api/demo/session',
+      headers: { origin: 'https://test.azhukov-dev.ru' } });
+    const cookie = session.cookies[0].value;
     let response = await app.inject('/api/products');
-    const cookie = response.cookies[0].value;
     for (let i = 0; i < 181 && response.statusCode !== 429; i++)
       response = await app.inject({ url: '/api/products', cookies: { expim_demo: cookie } });
     expect(response.statusCode).toBe(429);
@@ -98,13 +100,14 @@ test('rejects invalid demo configuration and untrusted local hosts', async () =>
 });
 
 test('public demo returns a capacity error for new sessions', async () => {
+  const get = vi.spyOn(DemoSessions.prototype, 'get').mockImplementation(() => { throw new Error('Demo capacity reached'); });
   const app = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
   try {
-    for (let i = 0; i < 100; i++) expect((await app.inject('/api/products')).statusCode).toBe(200);
-    const full = await app.inject('/api/products');
+    expect((await app.inject('/api/products')).statusCode).toBe(200);
+    const full = await app.inject({ method: 'POST', url: '/api/demo/session', headers: { origin: 'https://test.azhukov-dev.ru' } });
     expect(full.statusCode).toBe(503);
     expect(full.json().error).toContain('заполнено');
-  } finally { await app.close(); }
+  } finally { await app.close(); get.mockRestore(); }
 });
 
 test('public demo limits operations per session', async () => {

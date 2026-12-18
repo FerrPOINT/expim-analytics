@@ -3,7 +3,7 @@ import type { ProductInput } from '../../shared/contracts.ts';
 import { createProduct, OperationOutcomeUnknown } from '../data/client.ts';
 import { Modal } from './ui.tsx';
 
-export function ProductForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => Promise<void> }) {
+export function ProductForm({ onClose, onSaved, demo = false }: { onClose: () => void; onSaved: () => Promise<void>; demo?: boolean }) {
   const pending = useRef<{ input: ProductInput; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -20,7 +20,7 @@ export function ProductForm({ onClose, onSaved }: { onClose: () => void; onSaved
           ...(value('ozonId') && { ozonId: value('ozonId') }),
           ...(value('wildberriesId') && { wildberriesId: value('wildberriesId') }) }, key: crypto.randomUUID() };
       }
-      await createProduct(pending.current.input, pending.current.key);
+      await createProduct(pending.current.input, pending.current.key, demo);
     } catch (e) {
       if (e instanceof OperationOutcomeUnknown) setUncertain(true);
       else if (!uncertain) pending.current = null;

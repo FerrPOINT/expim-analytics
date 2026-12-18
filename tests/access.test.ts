@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildApp } from '../src/server/app.ts';
 import { readOperatorAccess } from '../src/server/access.ts';
 import { fixture } from './fixture.ts';
@@ -13,6 +16,20 @@ test('production requires explicit HTTPS origin and operator credentials', () =>
   expect(() => readOperatorAccess({ APP_ORIGIN: 'http://analytics.example' })).toThrow('APP_ORIGIN');
   expect(() => readOperatorAccess({ APP_ORIGIN: access.origin })).toThrow('OPERATOR_USER');
   expect(() => readOperatorAccess({ APP_ORIGIN: access.origin, OPERATOR_USER: 'operator' })).toThrow('OPERATOR_PASSWORD_FILE');
+});
+
+test('validates the operator password file without exposing its contents', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'expim-access-'));
+  const file = join(dir, 'password');
+  const env = { APP_ORIGIN: access.origin, OPERATOR_USER: access.username, OPERATOR_PASSWORD_FILE: file };
+  try {
+    for (const password of ['short', 'x'.repeat(257), 'x'.repeat(24) + '\nextra']) {
+      writeFileSync(file, password);
+      expect(() => readOperatorAccess(env)).toThrow('Operator password');
+    }
+    writeFileSync(file, access.password + '\n');
+    expect(readOperatorAccess(env)).toEqual(access);
+  } finally { unlinkSync(file); rmdirSync(dir); }
 });
 
 test('protects data and writes, records an atomic audit event once on replay', async () => {

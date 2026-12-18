@@ -42,7 +42,7 @@ export function Overview({ data, onSale, onDrill }: { data: Dashboard; onSale: (
           <div className="donut" style={{ background: t.expenses ? 'conic-gradient(' + gradient + ')' : '#e5e9ef' }}>
             <div><small>Всего</small><strong>{money(t.expenses)}</strong></div>
           </div>
-          <div className="legend">{categories.map(c => <div key={c.key}><i style={{ background: c.color }}/><span>{c.label}</span><b>{money(c.amount)}</b></div>)}</div>
+          <div className="legend">{categories.map(c => <div key={c.key}><i style={{ background: c.color }}/><button className="text-button" onClick={() => onDrill({ expenseCategory: c.key })}>{c.label}</button><b>{money(c.amount)}</b></div>)}</div>
         </div> : <p className="empty">Расходов за выбранный период нет.</p>}
       </section>
     </div>

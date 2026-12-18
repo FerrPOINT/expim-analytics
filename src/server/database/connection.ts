@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const operationRequests = readFileSync(new URL('./migrations/002-operation-requests.sql', import.meta.url), 'utf8');
 const audit = readFileSync(new URL('./migrations/003-audit-and-report-indexes.sql', import.meta.url), 'utf8');
-export const schemaVersion = 3;
+const financialHistory = readFileSync(new URL('./migrations/004-financial-history.sql', import.meta.url), 'utf8');
+export const schemaVersion = 4;
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
@@ -23,11 +24,12 @@ export function transaction<T>(db: DatabaseSync, work: () => T): T {
 export function initializeDatabase(db: DatabaseSync, initializeData?: (db: DatabaseSync) => void) {
   const version = Number(db.prepare('PRAGMA user_version').get()!.user_version);
   if (version === schemaVersion) return false;
-  if (version === 1 || version === 2) {
+  if (version === 1 || version === 2 || version === 3) {
     transaction(db, () => {
       if (version === 1) db.exec(operationRequests);
-      db.exec(audit);
-      db.exec('PRAGMA user_version = 3');
+      if (version < 3) db.exec(audit);
+      db.exec(financialHistory);
+      db.exec('PRAGMA user_version = 4');
     });
     return false;
   }
@@ -45,7 +47,8 @@ export function initializeDatabase(db: DatabaseSync, initializeData?: (db: Datab
     db.exec(schema);
     db.exec(operationRequests);
     db.exec(audit);
-    db.exec('PRAGMA user_version = 3');
+    db.exec(financialHistory);
+    db.exec('PRAGMA user_version = 4');
     if (!tables.length) initializeData?.(db);
   });
   return tables.length === 0;

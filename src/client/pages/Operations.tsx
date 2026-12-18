@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { marketplaces, type Marketplace } from '../../shared/marketplaces.ts';
-import type { Period, Product, SalesFilter } from '../../shared/contracts.ts';
+import type { ExpenseCategory, Period, Product, SalesFilter } from '../../shared/contracts.ts';
 import { getReceipts, getSales } from '../data/client.ts';
 import { ResourceStatus, useResource } from '../data/useResource.tsx';
 import { SalesTable } from '../components/SalesTable.tsx';
 import { Select } from '../components/Select.tsx';
-import { dateLabel, money, Pagination, TableScroll } from '../components/ui.tsx';
+import { categoryName, dateLabel, money, Pagination, TableScroll } from '../components/ui.tsx';
 
 export function Operations({ period, filter, products, onFilter, onSale }: {
   period: Period; filter: SalesFilter; products: Pick<Product, 'id' | 'sku' | 'name'>[];
@@ -13,7 +13,7 @@ export function Operations({ period, filter, products, onFilter, onSale }: {
 }) {
   const [salesOffset, setSalesOffset] = useState(0);
   const [receiptsOffset, setReceiptsOffset] = useState(0);
-  useEffect(() => { setSalesOffset(0); }, [filter.productId, filter.marketplace]);
+  useEffect(() => { setSalesOffset(0); }, [filter.productId, filter.marketplace, filter.expenseCategory]);
   const sales = useResource(useCallback(signal => getSales(period, salesOffset, signal, filter), [period, salesOffset, filter]));
   const receipts = useResource(useCallback(signal => getReceipts(period, receiptsOffset, signal), [period, receiptsOffset]));
   return <>
@@ -27,11 +27,14 @@ export function Operations({ period, filter, products, onFilter, onSale }: {
         <Select label="Площадка" value={filter.marketplace ?? ''} onChange={value => {
           setSalesOffset(0); onFilter({ ...filter, marketplace: value as Marketplace || undefined });
         }} options={[{ value: '', label: 'Все площадки' }, ...marketplaces.map(m => ({ value: m, label: m }))]}/>
-        {(filter.productId || filter.marketplace) && <button className="text-button" onClick={() => {
+        <Select label="Расход" value={filter.expenseCategory ?? ''} onChange={value => {
+          setSalesOffset(0); onFilter({ ...filter, expenseCategory: value as ExpenseCategory || undefined });
+        }} options={[{ value: '', label: 'Все расходы' }, ...Object.entries(categoryName).map(([value, label]) => ({ value, label }))]}/>
+        {(filter.productId || filter.marketplace || filter.expenseCategory) && <button className="text-button" onClick={() => {
           setSalesOffset(0); onFilter({});
         }}>Сбросить фильтры</button>}
       </div>
-      {sales.data ? <><SalesTable sales={sales.data.items} onSelect={onSale} filtered={!!(filter.productId || filter.marketplace)}/>
+      {sales.data ? <><SalesTable sales={sales.data.items} onSelect={onSale} filtered={!!(filter.productId || filter.marketplace || filter.expenseCategory)}/>
         <Pagination offset={salesOffset} total={sales.data.total} onChange={setSalesOffset}/></>
         : <ResourceStatus error={sales.error} retry={sales.retry}/>}
     </section>

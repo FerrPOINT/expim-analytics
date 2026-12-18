@@ -7,6 +7,7 @@ services:
       - "127.0.0.1:18484:3000"
     environment:
       DEMO_ORIGIN: https://test.azhukov-dev.ru
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777

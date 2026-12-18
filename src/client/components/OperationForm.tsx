@@ -5,8 +5,8 @@ import { Modal } from './ui.tsx';
 import { Select } from './Select.tsx';
 import { marketplaces, type Marketplace } from '../../shared/marketplaces.ts';
 
-export function OperationForm({ products, date, onClose, onSaved }: {
-  products: Pick<Product, 'id' | 'sku' | 'name'>[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>;
+export function OperationForm({ products, date, onClose, onSaved, demo = false }: {
+  products: Pick<Product, 'id' | 'sku' | 'name'>[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>; demo?: boolean;
 }) {
   const [kind, setKind] = useState<'receipt' | 'sale'>('receipt');
   const [product, setProduct] = useState(String(products[0]?.id ?? ''));
@@ -31,7 +31,7 @@ export function OperationForm({ products, date, onClose, onSaved }: {
         pending.current = { kind, input, key: crypto.randomUUID() };
       }
       const request = pending.current;
-      await createOperation(request.kind, request.input, request.key);
+      await createOperation(request.kind, request.input, request.key, demo);
       savedDate = request.input.date;
       pending.current = null;
       setUncertain(false);

@@ -25,7 +25,10 @@ try {
   const response = await fetch(base + '/api/dashboard');
   assert.equal(response.status, 200);
   assert.equal((await response.json()).totals.profit, 161000);
-  const cookie = response.headers.getSetCookie()[0].split(';')[0];
+  assert.equal(response.headers.getSetCookie().length, 0);
+  const session = await fetch(base + '/api/demo/session', { method: 'POST', headers: { origin: 'http://localhost' } });
+  assert.equal(session.status, 200);
+  const cookie = session.headers.getSetCookie()[0].split(';')[0];
   const headers = { origin: 'http://localhost', cookie, 'content-type': 'application/json', 'idempotency-key': randomUUID() };
   const body = JSON.stringify({ productId: 1, date: '2026-12-08', quantity: 1, unitAmount: 10000 });
   const write = () => fetch(base + '/api/receipts', { method: 'POST', headers, body });
