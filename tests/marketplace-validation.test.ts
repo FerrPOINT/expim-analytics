@@ -10,8 +10,9 @@ const wb = (pages: Response[]) => {
   return fetchWildberries('2026-12-01', '2026-12-07', 'token', fetcher, wait);
 };
 const fields = ['deliveryService', 'paidStorage', 'paidAcceptance', 'penalty', 'deduction', 'additionalPayment',
-  'cashbackAmount', 'cashbackDiscount', 'cashbackCommissionChange', 'forPay'];
-const report = { reportId: 1, dateFrom: '2026-12-01', currency: 'RUB', ...Object.fromEntries(fields.map(f => [f + 'Sum', '0'])) };
+  'cashbackAmount', 'cashbackDiscount', 'cashbackCommissionChange', 'forPay', 'retailAmount'];
+const report = { reportId: 1, dateFrom: '2026-12-01', currency: 'RUB', reportType: 1, bankPaymentSum: '0',
+  paymentSchedule: '0', ...Object.fromEntries(fields.map(f => [f + 'Sum', '0'])) };
 const row = { reportId: 1, rrdId: 2, docTypeName: 'Продажа', ...Object.fromEntries(fields.map(f => [f, '0'])) };
 const end = () => new Response(null, { status: 204 });
 

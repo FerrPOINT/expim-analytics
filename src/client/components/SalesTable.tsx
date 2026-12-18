@@ -13,18 +13,20 @@ export function SalesTable({ sales, onSelect, filtered = false }: { sales: Sale[
       <td data-label="Количество">{s.quantity}</td><td data-label="Выручка">{money(s.revenue)}</td><td data-label="Себестоимость">{money(s.cogs)}</td>
       <td className="row-action"><button className="text-button" onClick={() => onSelect(s.id)}>Детали <Icon name="arrow"/></button></td></tr>)}</tbody></table></TableScroll>;
 }
-export function SaleDetail({ id, onClose, onCorrect, onReturn }: { id: number; onClose: () => void; onCorrect: (value: Correction) => void; onReturn: (sale: Sale) => void }) {
+export function SaleDetail({ id, onClose, onCorrect, onReturn }: { id: number; onClose: () => void; onCorrect: (value: Correction) => void; onReturn: (sale: Sale, available: number) => void }) {
   const detail = useResource(useCallback(signal => getSaleDetail(id, signal), [id]));
   return <Modal title="Детализация продажи" onClose={onClose}>
     {!detail.data ? <ResourceStatus error={detail.error} retry={detail.retry}/> : <><SaleCalculation detail={detail.data}/>
-      <button className="secondary" onClick={() => {
+      <button className="secondary" disabled={detail.data.returnedQuantity > 0} onClick={() => {
         const { sale, expenses } = detail.data!;
         const fee = (category: string) => expenses.find(e => e.category === category)?.amount ?? 0;
         onCorrect({ id: sale.id, kind: 'sale', input: { productId: sale.product_id, date: sale.date,
           quantity: sale.quantity, unitAmount: sale.unit_price, marketplace: sale.marketplace,
           commission: fee('commission'), logistics: fee('logistics'), advertising: fee('advertising') } });
       }}>Корректировать продажу</button>{' '}
-      <button className="secondary" onClick={() => onReturn(detail.data!.sale)}>Оформить возврат</button></>}
+      <button className="secondary" disabled={detail.data.returnedQuantity >= detail.data.sale.quantity}
+        onClick={() => onReturn(detail.data!.sale, detail.data!.sale.quantity - detail.data!.returnedQuantity)}>Оформить возврат</button>
+      {detail.data.returnedQuantity > 0 && <p className="muted">Возвращено: {detail.data.returnedQuantity} из {detail.data.sale.quantity}. Корректировка недоступна.</p>}</>}
   </Modal>;
 }
 

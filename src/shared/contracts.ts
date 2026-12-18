@@ -78,11 +78,15 @@ export const CorrectionHistorySchema = Type.Object({ id: number, occurred_at: st
   previous_data: string, next_data: string });
 export type CorrectionHistory = Static<typeof CorrectionHistorySchema>;
 export const SourceSchema = Type.Object({ id: number, version: number, marketplace, account: string, externalId: string, date: string,
-  status: Type.Union([Type.Literal('unlinked'), Type.Literal('changed'), Type.Literal('missing'), Type.Literal('difference'), Type.Literal('matched')]),
+  status: Type.Union([Type.Literal('unlinked'), Type.Literal('changed'), Type.Literal('missing'), Type.Literal('difference'), Type.Literal('reviewed')]),
   saleId: Type.Union([number, Type.Null()]), expectedRevenue: Type.Union([number, Type.Null()]),
   expectedExpenses: Type.Union([number, Type.Null()]), actualRevenue: Type.Union([number, Type.Null()]), actualExpenses: Type.Union([number, Type.Null()]) });
 export type SourceRecord = Static<typeof SourceSchema>;
-export const SourceDetailSchema = Type.Object({ record: SourceSchema, payload: string });
+export const SourceSaleSchema = Type.Object({ productId: Type.Union([number, Type.Null()]), date: string,
+  quantity: number, revenue: number });
+export const SourceDetailSchema = Type.Object({ record: SourceSchema, payload: string,
+  sale: Type.Union([SourceSaleSchema, Type.Null()]) });
+export type SourceDetail = Static<typeof SourceDetailSchema>;
 const controlAmount = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
 export const SourceReconcileInput = Type.Object({ version: id, saleId: id, revenue: controlAmount, expenses: controlAmount }, { additionalProperties: false });
 export const SourceApplyInput = Type.Object({ version: id, saleId: Type.Union([id, Type.Null()]), sale: SaleInput,
@@ -92,7 +96,7 @@ export const SourceCheckSchema = Type.Object({ id: number, marketplace, account:
   expected: string, actual: string, matches: Type.Boolean(), occurredAt: string });
 export type SourceCheck = Static<typeof SourceCheckSchema>;
 export const SaleDetailSchema = Type.Object({
-  sale: SaleSchema, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema),
+  sale: SaleSchema, returnedQuantity: number, allocations: Type.Array(AllocationSchema), expenses: Type.Array(ExpenseSchema),
   revisions: Type.Array(Type.Object({ occurred_at: string, source_kind: string, source_id: number,
     previous_cogs: number, next_cogs: number }))
 });

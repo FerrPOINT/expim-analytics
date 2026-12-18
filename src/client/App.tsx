@@ -31,7 +31,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<'operation' | 'product' | 'catalog' | 'closure' | 'return' | number | null>(null);
   const [correction, setCorrection] = useState<Correction | null>(null);
-  const [returnSale, setReturnSale] = useState<Sale | null>(null);
+  const [returnSale, setReturnSale] = useState<{ sale: Sale; available: number } | null>(null);
   function correct(value: Correction) { setCorrection(value); setModal('operation'); }
   const [pending, setPending] = useState(() => !!pendingWrite());
   const [recovering, setRecovering] = useState(false);
@@ -207,9 +207,9 @@ export function App() {
       onSaved={() => refreshSaved('Привязки сохранены.')}/>}
     {modal === 'closure' && data && <PeriodClosure demo={data.dataMode === 'demo'} onClose={() => setModal(null)}
       onSaved={() => refreshSaved('Период закрыт.')}/>}
-    {modal === 'return' && returnSale && <ReturnForm sale={returnSale} demo={data?.dataMode === 'demo'}
+    {modal === 'return' && returnSale && <ReturnForm sale={returnSale.sale} available={returnSale.available} demo={data?.dataMode === 'demo'}
       onClose={() => { setModal(null); setReturnSale(null); }} onSaved={saved}/>}
     {typeof modal === 'number' && <SaleDetail key={modal} id={modal} onClose={() => setModal(null)} onCorrect={correct}
-      onReturn={sale => { setReturnSale(sale); setModal('return'); }}/>}
+      onReturn={(sale, available) => { setReturnSale({ sale, available }); setModal('return'); }}/>}
   </div>;
 }

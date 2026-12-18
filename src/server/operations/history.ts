@@ -28,6 +28,10 @@ export function allocationSnapshot(db: DatabaseSync, product: number, from: stri
     FROM sales s JOIN allocations a ON a.sale_id = s.id JOIN receipts r ON r.id = a.receipt_id
     WHERE s.product_id = ? AND s.date >= ? ORDER BY a.sale_id, a.receipt_id`)
     .all(product, from) as AllocationRow[];
+  return groupAllocations(rows);
+}
+
+function groupAllocations(rows: AllocationRow[]) {
   const snapshot = new Map<number, string>();
   const grouped = new Map<number, AllocationRow[]>();
   for (const row of rows) {
@@ -39,11 +43,11 @@ export function allocationSnapshot(db: DatabaseSync, product: number, from: stri
 }
 
 export function returnedSnapshots(db: DatabaseSync, product: number, include?: number) {
-  const ids = new Set((db.prepare(`SELECT DISTINCT r.sale_id AS id FROM returns r
-    JOIN sales s ON s.id = r.sale_id WHERE s.product_id = ?`).all(product) as { id: number }[]).map(r => r.id));
-  if (include !== undefined) ids.add(include);
-  if (!ids.size) return new Map<number, string>();
-  return new Map([...allocationSnapshot(db, product, '0000-01-01')].filter(([id]) => ids.has(id)));
+  const rows = db.prepare(`SELECT a.sale_id, a.receipt_id, a.quantity, r.unit_cost
+    FROM sales s JOIN allocations a ON a.sale_id = s.id JOIN receipts r ON r.id = a.receipt_id
+    WHERE s.product_id = ? AND a.sale_id IN (SELECT sale_id FROM returns UNION SELECT ?)
+    ORDER BY a.sale_id, a.receipt_id`).all(product, include ?? -1) as AllocationRow[];
+  return groupAllocations(rows);
 }
 
 export function assertReturnedSnapshots(db: DatabaseSync, product: number, before: Map<number, string>, include?: number) {

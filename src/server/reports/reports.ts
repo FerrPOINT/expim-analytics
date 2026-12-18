@@ -97,7 +97,8 @@ export function saleDetail(db: DatabaseSync, id: number): SaleDetail {
     .reduce((sum, row) => safeSum(sum, row.quantity * row.unit_cost), 0);
   const revisions = rows.map(row => ({ occurred_at: row.occurred_at, source_kind: row.source_kind,
     source_id: row.source_id, previous_cogs: cost(row.previous_allocations), next_cogs: cost(row.next_allocations) }));
-  return { sale, allocations, expenses, revisions };
+  const returnedQuantity = Number(db.prepare('SELECT COALESCE(SUM(quantity),0) AS n FROM returns WHERE sale_id = ?').get(id)!.n);
+  return { sale, returnedQuantity, allocations, expenses, revisions };
 }
 
 function stockAt(db: DatabaseSync, to: string) {

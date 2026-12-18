@@ -7,12 +7,13 @@ import { Select } from './Select.tsx';
 import { marketplaces, type Marketplace } from '../../shared/marketplaces.ts';
 
 export type Correction = { id: number; kind: 'receipt' | 'sale'; input: ReceiptInput | SaleInput };
-export type SourcePosting = { id: number; version: number; saleId: number | null; marketplace: Marketplace; date: string; payload: string };
+export type SourcePosting = { id: number; version: number; saleId: number | null; marketplace: Marketplace; date: string; payload: string;
+  sale: { productId: number | null; date: string; quantity: number; revenue: number } };
 export function OperationForm({ products, date, onClose, onSaved, demo = false, correction, source }: {
   products: Pick<Product, 'id' | 'sku' | 'name'>[]; date: string; onClose: () => void; onSaved: (date: string) => Promise<void>; demo?: boolean; correction?: Correction; source?: SourcePosting;
 }) {
   const [kind, setKind] = useState<'receipt' | 'sale'>(source ? 'sale' : correction?.kind ?? 'receipt');
-  const [product, setProduct] = useState(String(correction?.input.productId ?? products[0]?.id ?? ''));
+  const [product, setProduct] = useState(String(correction?.input.productId ?? source?.sale.productId ?? products[0]?.id ?? ''));
   const sale = correction?.kind === 'sale' ? correction.input as SaleInput : undefined;
   const [marketplace, setMarketplace] = useState<Marketplace>(source?.marketplace ?? sale?.marketplace ?? 'Ozon');
   const [error, setError] = useState('');
@@ -62,15 +63,16 @@ export function OperationForm({ products, date, onClose, onSaved, demo = false, 
       {!correction && <Select label="Товар" value={product} onChange={setProduct} searchable
         options={products.map(p => ({ value: String(p.id), label: p.name + ' · ' + p.sku }))}/>}
       <div className="form-grid"><label>Дата<input name="date" type="date" defaultValue={correction?.input.date ?? source?.date ?? date} required/></label>
-        <label>Количество<input name="quantity" type="number" min="1" max="100000" defaultValue={correction?.input.quantity ?? 1} required/></label></div>
-      <label>Цена за единицу, ₽<input name="amount" type="number" min="0" max="1000000" step="0.01" defaultValue={correction ? correction.input.unitAmount / 100 : undefined} required/></label>
+        <label>Количество<input name="quantity" type="number" min="1" max="100000" defaultValue={correction?.input.quantity ?? source?.sale.quantity ?? 1} required/></label></div>
+      <label>Цена за единицу, ₽<input name="amount" type="number" min="0" max="1000000" step="0.01" defaultValue={correction ? correction.input.unitAmount / 100 :
+        source && source.sale.revenue % source.sale.quantity === 0 ? source.sale.revenue / source.sale.quantity / 100 : undefined} required/></label>
       {kind === 'sale' && <>
         {!source && <Select label="Маркетплейс" value={marketplace} onChange={value => setMarketplace(value as Marketplace)}
           options={marketplaces.map(m => ({ value: m, label: m }))}/>}
         <div className="form-grid">{[['commission', 'Комиссия'], ['logistics', 'Логистика'], ['advertising', 'Реклама']].map(([key, label]) =>
           <label key={key}>{label}, ₽<input name={key} type="number" min="0" max="1000000" step="0.01" defaultValue={sale ? sale[key as 'commission' | 'logistics' | 'advertising'] / 100 : undefined} required/></label>)}</div>
       </>}
-      {source && <><p className="muted">Проверьте товар и суммы по источнику. Контрольные суммы вводятся независимо.</p>
+      {source && <><p className="muted">Товар, дата, количество и выручка проверяются по источнику. Расходы подтверждает оператор.</p>
         <label>Контрольная выручка, ₽<input name="controlRevenue" type="number" min="0" step="0.01" required/></label>
         <label>Контрольные расходы, ₽<input name="controlExpenses" type="number" min="0" step="0.01" required/></label></>}
       </fieldset>

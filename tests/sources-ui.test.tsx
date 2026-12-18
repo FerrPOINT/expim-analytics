@@ -17,7 +17,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   vi.mocked(getSources).mockResolvedValue({ items: [record], total: 1 });
   vi.mocked(getSourceChecks).mockResolvedValue([]);
-  vi.mocked(getSource).mockResolvedValue({ record, payload: '{"amount":"3000"}' });
+  vi.mocked(getSource).mockResolvedValue({ record, payload: '{"amount":"3000"}', sale: { productId: 1, date: '2026-12-05', quantity: 1, revenue: 150000 } });
   vi.mocked(getSaleDetail).mockResolvedValue(sampleDetail(1));
   vi.mocked(getCorrectionHistory).mockResolvedValue([]);
   vi.mocked(applySource).mockResolvedValue({ id: 1 });
@@ -59,8 +59,8 @@ test('reviews a changed source and prevents posting missing records', async () =
   const changed: SourceRecord = { ...record, status: 'changed', saleId: 1, expectedRevenue: 300000, expectedExpenses: 55000,
     actualRevenue: 300000, actualExpenses: 55000 };
   vi.mocked(getSources).mockResolvedValue({ items: [changed], total: 1 });
-  vi.mocked(getSource).mockResolvedValueOnce({ record: changed, payload: '{}' })
-    .mockResolvedValueOnce({ record: { ...changed, status: 'missing' }, payload: '{}' });
+  vi.mocked(getSource).mockResolvedValueOnce({ record: changed, payload: '{}', sale: { productId: 1, date: '2026-12-05', quantity: 1, revenue: 150000 } })
+    .mockResolvedValueOnce({ record: { ...changed, status: 'missing' }, payload: '{}', sale: { productId: 1, date: '2026-12-05', quantity: 1, revenue: 150000 } });
   const user = userEvent.setup(); render(<Sources products={sampleDashboard.byProduct} onOperationSaved={vi.fn()}/>);
   await user.click(await screen.findByRole('button', { name: 'Открыть' }));
   await user.click(await screen.findByRole('button', { name: 'Исправить связанную продажу' }));

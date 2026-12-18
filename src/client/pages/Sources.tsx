@@ -5,7 +5,7 @@ import { ResourceStatus, useResource } from '../data/useResource.tsx';
 import { dateLabel, Modal, money, Pagination, TableScroll } from '../components/ui.tsx';
 import { OperationForm, type Correction } from '../components/OperationForm.tsx';
 
-const labels: Record<string, string> = { unlinked: 'Не связано', changed: 'Источник изменился', missing: 'Нет в выгрузке', difference: 'Расхождение', matched: 'Сверено' };
+const labels: Record<string, string> = { unlinked: 'Не связано', changed: 'Источник изменился', missing: 'Нет в выгрузке', difference: 'Расхождение', reviewed: 'Проверено оператором' };
 
 export function Sources({ products, onOperationSaved }: { products: Product[]; onOperationSaved: (date: string) => Promise<void> }) {
   const [offset, setOffset] = useState(0);
@@ -39,12 +39,14 @@ function SourceForm({ id, products, onClose, onSaved, onOperationSaved }: { id: 
   const source = useResource(useCallback(signal => getSource(id, signal), [id]));
   const [posting, setPosting] = useState(false);
   if (!source.data) return <Modal title="Запись источника" onClose={onClose}><ResourceStatus error={source.error} retry={source.retry}/></Modal>;
-  if (posting) return <SourcePostingForm record={source.data.record} payload={source.data.payload} products={products} onClose={onClose}
+  if (posting && source.data.sale) return <SourcePostingForm record={source.data.record} payload={source.data.payload} sale={source.data.sale} products={products} onClose={onClose}
     onSaved={async date => { await onOperationSaved(date); onSaved(); }}/>;
-  return <ReconcileForm record={source.data.record} payload={source.data.payload} onClose={onClose} onSaved={onSaved} onPost={() => setPosting(true)}/>;
+  return <ReconcileForm record={source.data.record} payload={source.data.payload} canPost={source.data.sale?.productId != null}
+    onClose={onClose} onSaved={onSaved} onPost={() => setPosting(true)}/>;
 }
 
-function SourcePostingForm({ record, payload, products, onClose, onSaved }: { record: SourceRecord; payload: string; products: Product[]; onClose: () => void;
+function SourcePostingForm({ record, payload, sale, products, onClose, onSaved }: { record: SourceRecord; payload: string;
+  sale: { productId: number | null; date: string; quantity: number; revenue: number }; products: Product[]; onClose: () => void;
   onSaved: (date: string) => Promise<void> }) {
   const detail = useResource(useCallback(async signal => ({ sale: record.saleId ? await getSaleDetail(record.saleId, signal) : null }), [record.saleId]));
   if (!detail.data) return <Modal title="Подготовка продажи" onClose={onClose}><ResourceStatus error={detail.error} retry={detail.retry}/></Modal>;
@@ -53,10 +55,10 @@ function SourcePostingForm({ record, payload, products, onClose, onSaved }: { re
   const correction: Correction | undefined = d ? { id: d.sale.id, kind: 'sale', input: { productId: d.sale.product_id,
     date: d.sale.date, quantity: d.sale.quantity, unitAmount: d.sale.unit_price, marketplace: d.sale.marketplace,
     commission: fee('commission'), logistics: fee('logistics'), advertising: fee('advertising') } } : undefined;
-  return <OperationForm products={products} date={record.date} correction={correction} source={{ ...record, payload }} onClose={onClose} onSaved={onSaved}/>;
+  return <OperationForm products={products} date={sale.date} correction={correction} source={{ ...record, payload, sale }} onClose={onClose} onSaved={onSaved}/>;
 }
 
-function ReconcileForm({ record, payload, onClose, onSaved, onPost }: { record: SourceRecord; payload: string; onClose: () => void; onSaved: () => void; onPost: () => void }) {
+function ReconcileForm({ record, payload, canPost, onClose, onSaved, onPost }: { record: SourceRecord; payload: string; canPost: boolean; onClose: () => void; onSaved: () => void; onPost: () => void }) {
   const pending = useRef<{ input: { version: number; saleId: number; revenue: number; expenses: number }; key: string } | null>(null);
   const [busy, setBusy] = useState(false); const [uncertain, setUncertain] = useState(false); const [error, setError] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -77,14 +79,15 @@ function ReconcileForm({ record, payload, onClose, onSaved, onPost }: { record: 
   return <Modal title={'Сверка · ' + record.externalId} onClose={onClose} closeDisabled={busy}>
     <p>{record.marketplace} · {labels[record.status]}</p>
     <details open><summary>Данные источника</summary><pre>{JSON.stringify(JSON.parse(payload), null, 2)}</pre></details>
-    {record.status !== 'missing' && <button className="secondary" onClick={onPost}>{record.saleId ? 'Исправить связанную продажу' : 'Создать продажу из источника'}</button>}
+    {record.status !== 'missing' && canPost && <button className="secondary" onClick={onPost}>{record.saleId ? 'Исправить связанную продажу' : 'Создать продажу из источника'}</button>}
+    {!canPost && <p className="muted">Для проведения нужна однозначная продажа одного товара и его привязка в каталоге.</p>}
     {record.saleId && <p>Продажа №{record.saleId} · выручка {money(record.actualRevenue ?? 0)} / {money(record.expectedRevenue ?? 0)} · расходы {money(record.actualExpenses ?? 0)} / {money(record.expectedExpenses ?? 0)}</p>}
-    <form className="operation-form" onSubmit={submit}><fieldset className="operation-fields" disabled={busy || uncertain}>
+    {canPost && <form className="operation-form" onSubmit={submit}><fieldset className="operation-fields" disabled={busy || uncertain}>
       <label>ID продажи<input name="sale" type="number" min="1" defaultValue={record.saleId ?? undefined} required/></label>
       <label>Контрольная выручка, ₽<input name="revenue" type="number" min="0" step="0.01" defaultValue={record.expectedRevenue === null ? undefined : record.expectedRevenue / 100} required/></label>
       <label>Контрольные расходы, ₽<input name="expenses" type="number" min="0" step="0.01" defaultValue={record.expectedExpenses === null ? undefined : record.expectedExpenses / 100} required/></label>
     </fieldset>{error && <p role="alert" className="error">{error}</p>}
       <button className="primary" disabled={busy || record.status === 'missing'}>{uncertain ? 'Повторить проверку' : 'Сохранить сверку'}</button>
-    </form>
+    </form>}
   </Modal>;
 }

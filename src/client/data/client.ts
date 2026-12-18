@@ -49,7 +49,7 @@ export function getCorrectionHistory(kind: 'receipt' | 'sale', id: number, signa
   return request<CorrectionHistory[]>(`/api/${kind === 'receipt' ? 'receipts' : 'sales'}/${id}/corrections`, { signal });
 }
 export function getSources(offset: number, signal: AbortSignal) { return request<Page<SourceRecord>>('/api/sources?offset=' + offset, { signal }); }
-export function getSource(id: number, signal: AbortSignal) { return request<{ record: SourceRecord; payload: string }>('/api/sources/' + id, { signal }); }
+export function getSource(id: number, signal: AbortSignal) { return request<import('../../shared/contracts.ts').SourceDetail>('/api/sources/' + id, { signal }); }
 export function getSourceChecks(signal: AbortSignal) { return request<SourceCheck[]>('/api/source-checks', { signal }); }
 export function reconcileSource(id: number, input: { version: number; saleId: number; revenue: number; expenses: number }, key: string) {
   return write('/api/sources/' + id + '/reconciliation', input, key, false);

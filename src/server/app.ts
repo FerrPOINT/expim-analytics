@@ -10,6 +10,7 @@ import { operationRoutes } from './operations/routes.ts';
 import { reportRoutes } from './reports/routes.ts';
 import { protectApplication, type OperatorAccess } from './access.ts';
 import { marketplaceRoutes } from './marketplaces/routes.ts';
+import { createWriter } from './database/writes.ts';
 
 declare module 'fastify' {
   interface FastifyRequest { database: DatabaseSync }
@@ -106,10 +107,11 @@ export async function buildApp(options: Options = {}) {
     return reply.code(500).send({ error: 'Внутренняя ошибка сервера' });
   });
   reportRoutes(app, sessions ? 'demo' : options.exampleData ? 'example' : 'local');
-  operationRoutes(app, options.access?.username);
-  if (!sessions && !options.exampleData) marketplaceRoutes(app, options.access?.username);
+  const writer = createWriter(sessions ? undefined : options.database);
+  operationRoutes(app, writer.write, options.access?.username);
+  if (!sessions && !options.exampleData) marketplaceRoutes(app, writer.write, options.access?.username);
   app.get('/health', async () => ({ status: 'ok', revision: process.env.APP_REVISION ?? 'local' }));
   if (options.serveClient) await app.register(staticFiles, { root: resolve('dist/client'), prefix: '/', cacheControl: !options.access });
-  app.addHook('onClose', async () => { sessions?.close(); });
+  app.addHook('onClose', async () => { await writer.close(); sessions?.close(); });
   return app;
 }

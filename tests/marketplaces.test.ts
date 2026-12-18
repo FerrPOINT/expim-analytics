@@ -1,3 +1,4 @@
+import { mapOzonProduct, ozonSale } from './marketplace-fixture.ts';
 import { randomUUID } from 'node:crypto';
 import { expect, test, vi } from 'vitest';
 import { fetchOzon, fetchWildberries, parseMarketplaceJson } from '../src/server/marketplaces/clients.ts';
@@ -23,8 +24,8 @@ test('Ozon fetches all cursors and preserves large identifiers', async () => {
 
 test('WB reads complete reports and checks signed totals', async () => {
   const fields = ['deliveryService', 'paidStorage', 'paidAcceptance', 'penalty', 'deduction', 'additionalPayment',
-    'cashbackAmount', 'cashbackDiscount', 'cashbackCommissionChange', 'forPay'];
-  const report = { reportId: 123, dateFrom: '2026-12-01', currency: 'RUB', ...Object.fromEntries(fields.map(f => [f + 'Sum', '0'])) };
+    'cashbackAmount', 'cashbackDiscount', 'cashbackCommissionChange', 'forPay', 'retailAmount'];
+  const report = { reportId: 123, dateFrom: '2026-12-01', currency: 'RUB', reportType: 1, bankPaymentSum: '10', paymentSchedule: '0', ...Object.fromEntries(fields.map(f => [f + 'Sum', '0'])) };
   const sale = { reportId: 123, rrdId: 456, docTypeName: 'Продажа', ...Object.fromEntries(fields.map(f => [f, '0'])), forPay: '12.34' };
   const returned = { ...sale, rrdId: 457, docTypeName: 'Возврат', forPay: '2.34' };
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json([{ ...report, forPaySum: '10' }]))
@@ -40,8 +41,8 @@ test('WB reads complete reports and checks signed totals', async () => {
 test('staging versions, atomic posting, replay and stale reconciliation', () => {
   const db = openDatabase(':memory:');
   try {
-    initializeDatabase(db, seed);
-    const row = { externalId: '123', date: '2026-12-05', payload: { amount: '3000' } };
+    initializeDatabase(db, seed); mapOzonProduct(db);
+    const row = { externalId: '123', date: '2026-12-05', payload: ozonSale() };
     expect(stageImport(db, 'Ozon', 'account', { rows: [row], checks: [] })).toMatchObject({ added: 1 });
     expect(stageImport(db, 'Ozon', 'account', { rows: [row], checks: [] })).toMatchObject({ unchanged: 1 });
     const record = sourcePage(db, 50, 0).items[0];
@@ -50,25 +51,25 @@ test('staging versions, atomic posting, replay and stale reconciliation', () => 
     const key = randomUUID();
     expect(applySource(db, record.id, record.version, 1, sale, 300000, 55000, key)).toEqual({ id: 1 });
     expect(applySource(db, record.id, record.version, 1, sale, 300000, 55000, key)).toEqual({ id: 1 });
-    expect(sourceDetail(db, record.id).record.status).toBe('matched');
-    expect(stageImport(db, 'Ozon', 'account', { rows: [{ ...row, payload: { amount: '3100' } }], checks: [] })).toMatchObject({ changed: 1 });
+    expect(sourceDetail(db, record.id).record.status).toBe('reviewed');
+    expect(stageImport(db, 'Ozon', 'account', { rows: [{ ...row, payload: ozonSale('3100') }], checks: [] })).toMatchObject({ changed: 1 });
     const current = sourceDetail(db, record.id).record;
     expect(current.status).toBe('changed');
     expect(() => reconcileSource(db, record.id, record.version, 1, 300000, 55000, randomUUID())).toThrow('изменился');
     expect(() => applySource(db, record.id, current.version, 1, { ...sale, unitAmount: 155000 }, 300000, 55000, randomUUID())).toThrow('Суммы');
     expect(sourceDetail(db, record.id).record.status).toBe('changed');
     applySource(db, record.id, current.version, 1, { ...sale, unitAmount: 155000 }, 310000, 55000, randomUUID());
-    expect(sourceDetail(db, record.id).record.status).toBe('matched');
+    expect(sourceDetail(db, record.id).record.status).toBe('reviewed');
     expect(stageImport(db, 'Ozon', 'account', { rows: [], checks: [], coverage: { dates: ['2026-12-05'] } })).toMatchObject({ missing: 1 });
     expect(sourceDetail(db, record.id).record.status).toBe('missing');
-    expect(stageImport(db, 'Ozon', 'account', { rows: [{ ...row, payload: { amount: '3100' } }], checks: [] })).toMatchObject({ changed: 1 });
+    expect(stageImport(db, 'Ozon', 'account', { rows: [{ ...row, payload: ozonSale('3100') }], checks: [] })).toMatchObject({ changed: 1 });
     expect(sourceDetail(db, record.id).record.status).toBe('changed');
   } finally { db.close(); }
 });
 
 test('source routes validate and post only in the local or protected application', async () => {
-  const db = openDatabase(':memory:'); initializeDatabase(db, seed);
-  stageImport(db, 'Ozon', 'account', { rows: [{ externalId: '123', date: '2026-12-05', payload: { amount: '3000' } }], checks: [] });
+  const db = openDatabase(':memory:'); initializeDatabase(db, seed); mapOzonProduct(db);
+  stageImport(db, 'Ozon', 'account', { rows: [{ externalId: '123', date: '2026-12-05', payload: ozonSale() }], checks: [] });
   const app = await buildApp({ database: db });
   const demo = await buildApp({ demoOrigin: 'https://test.azhukov-dev.ru' });
   try {
@@ -80,7 +81,7 @@ test('source routes validate and post only in the local or protected application
         sale: { productId: 1, date: '2026-12-05', quantity: 2, unitAmount: 150000, marketplace: 'Ozon', commission: 30000, logistics: 10000, advertising: 15000 },
         revenue: 300000, expenses: 55000 } });
     expect(response.statusCode).toBe(201);
-    expect((await app.inject('/api/sources/' + source.id)).json().record.status).toBe('matched');
+    expect((await app.inject('/api/sources/' + source.id)).json().record.status).toBe('reviewed');
     expect((await demo.inject('/api/sources')).statusCode).toBe(404);
   } finally { await app.close(); await demo.close(); db.close(); }
 });

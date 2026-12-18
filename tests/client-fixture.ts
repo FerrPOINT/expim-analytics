@@ -257,4 +257,4 @@ export const sampleExpenses: Expense[] = [
     "amount": 8000
   }
 ];
-export function sampleDetail(id: number): SaleDetail { return { sale: sampleDashboard.recentSales.find(s => s.id === id)!, allocations: sampleAllocations.filter(a => a.sale_id === id), expenses: sampleExpenses.filter(e => e.sale_id === id), revisions: [] }; }
+export function sampleDetail(id: number): SaleDetail { return { sale: sampleDashboard.recentSales.find(s => s.id === id)!, returnedQuantity: 0, allocations: sampleAllocations.filter(a => a.sale_id === id), expenses: sampleExpenses.filter(e => e.sale_id === id), revisions: [] }; }

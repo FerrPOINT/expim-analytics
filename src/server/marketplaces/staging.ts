@@ -7,6 +7,7 @@ import { ConflictError, NotFoundError } from '../domain/errors.ts';
 import { withRequest } from '../operations/requests.ts';
 import { addOperation, correctOperation } from '../operations/operations.ts';
 import type { Page, SourceCheck, SourceRecord } from '../../shared/contracts.ts';
+import { matchesSourceSale, sourceSale } from './source-sale.ts';
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
@@ -71,9 +72,13 @@ function linkSource(db: DatabaseSync, sourceId: number, versionId: number, saleI
     if (!source) throw new NotFoundError('Запись источника не найдена');
     if (!source.present) throw new ConflictError('Запись отсутствует в последней выгрузке');
     if (source.version !== versionId) throw new ConflictError('Источник изменился. Обновите список.');
-    const sale = db.prepare('SELECT marketplace FROM sales WHERE id = ?').get(saleId);
+  const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) as
+    { product_id: number; marketplace: Marketplace; date: string; quantity: number; unit_price: number } | undefined;
     if (!sale) throw new NotFoundError('Продажа не найдена');
     if (sale.marketplace !== source.marketplace) throw new ConflictError('Маркетплейс продажи не совпадает с источником');
+  const payload = JSON.parse(String(db.prepare('SELECT payload FROM source_versions WHERE id = ?').get(versionId)!.payload));
+  if (matchesSourceSale(db, sale.marketplace, payload, sale) !== revenue)
+    throw new ConflictError('Контрольная выручка не совпадает с источником');
     const other = db.prepare(`SELECT 1 FROM source_reconciliations r WHERE r.sale_id = ? AND r.source_id <> ?
       AND r.id = (SELECT MAX(x.id) FROM source_reconciliations x WHERE x.source_id = r.source_id)` ).get(saleId, sourceId);
     if (other) throw new ConflictError('Продажа уже связана с другим источником');
@@ -100,22 +105,34 @@ export function applySource(db: DatabaseSync, sourceId: number, version: number,
 
 type SourceRow = { id: number; version: number; marketplace: Marketplace; account: string; externalId: string; date: string;
   present: number; saleId: number | null; versionId: number | null; expectedRevenue: number | null; expectedExpenses: number | null;
-  actualRevenue: number | null; actualExpenses: number | null };
+  actualRevenue: number | null; actualExpenses: number | null; payload: string; product_id: number | null;
+  sale_marketplace: string | null; sale_date: string | null; quantity: number | null; unit_price: number | null };
 
 export function sourcePage(db: DatabaseSync, limit: number, offset: number, id?: number): Page<SourceRecord> {
   const where = id === undefined ? '' : 'WHERE s.id = ?';
   const params = id === undefined ? [] : [id];
   const rows = db.prepare(`SELECT s.id, s.marketplace, s.account, s.external_id AS externalId, s.date, s.present,
     v.id AS version, r.version_id AS versionId, r.sale_id AS saleId, r.expected_revenue AS expectedRevenue,
-    r.expected_expenses AS expectedExpenses, sale.quantity * sale.unit_price AS actualRevenue,
+    r.expected_expenses AS expectedExpenses, sale.quantity * sale.unit_price AS actualRevenue, v.payload,
+    sale.product_id, sale.marketplace AS sale_marketplace, sale.date AS sale_date, sale.quantity, sale.unit_price,
     CASE WHEN sale.id IS NULL THEN NULL ELSE (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE sale_id = sale.id) END AS actualExpenses
     FROM source_records s JOIN source_versions v ON v.id = (SELECT MAX(id) FROM source_versions WHERE source_id = s.id)
     LEFT JOIN source_reconciliations r ON r.id = (SELECT MAX(id) FROM source_reconciliations WHERE source_id = s.id)
     LEFT JOIN sales sale ON sale.id = r.sale_id ${where} ORDER BY s.date DESC, s.id DESC LIMIT ? OFFSET ?`)
     .all(...params, limit, offset) as SourceRow[];
-  const items = rows.map(({ versionId, present, ...row }): SourceRecord => ({ ...row,
-    status: !present ? 'missing' : !row.saleId ? 'unlinked' : versionId !== row.version ? 'changed' :
-      row.expectedRevenue !== row.actualRevenue || row.expectedExpenses !== row.actualExpenses ? 'difference' : 'matched' }));
+  const items = rows.map(({ versionId, present, payload, product_id, sale_marketplace, sale_date, quantity, unit_price, ...row }): SourceRecord => {
+    let identityMatches = false;
+    if (row.saleId && product_id !== null && sale_marketplace && sale_date && quantity !== null && unit_price !== null) {
+      try {
+        identityMatches = matchesSourceSale(db, row.marketplace, JSON.parse(payload), { product_id,
+          marketplace: sale_marketplace, date: sale_date, quantity, unit_price }) === row.expectedRevenue;
+      } catch (error) {
+        if (!(error instanceof ConflictError)) throw error;
+      }
+    }
+    return { ...row, status: !present ? 'missing' : !row.saleId ? 'unlinked' : versionId !== row.version ? 'changed' :
+      !identityMatches || row.expectedRevenue !== row.actualRevenue || row.expectedExpenses !== row.actualExpenses ? 'difference' : 'reviewed' };
+  });
   const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM source_records s ${where}`).get(...params)!.n);
   return { items, total };
 }
@@ -124,7 +141,19 @@ export function sourceDetail(db: DatabaseSync, id: number) {
   const record = sourcePage(db, 1, 0, id).items[0];
   if (!record) throw new NotFoundError('Запись источника не найдена');
   const payload = db.prepare('SELECT payload FROM source_versions WHERE id = ?').get(record.version)!.payload as string;
-  return { record, payload };
+  const parsed = JSON.parse(payload);
+  let normalized: ReturnType<typeof sourceSale>;
+  try {
+    normalized = sourceSale(record.marketplace, parsed);
+  } catch (error) {
+    if (!(error instanceof ConflictError)) throw error;
+    return { record, payload, sale: null };
+  }
+  const mapping = db.prepare('SELECT product_id FROM marketplace_products WHERE marketplace = ? AND external_id = ?')
+    .get(record.marketplace, normalized.product);
+  const sale = { productId: mapping ? Number(mapping.product_id) : null, date: normalized.date,
+    quantity: normalized.quantity, revenue: normalized.revenue };
+  return { record, payload, sale };
 }
 
 export function sourceChecks(db: DatabaseSync): SourceCheck[] {
