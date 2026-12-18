@@ -4,7 +4,7 @@ import rateLimit from '@fastify/rate-limit';
 import staticFiles from '@fastify/static';
 import { resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { DemoSessions, DemoSessionExpiredError } from './demo.ts';
+import { DemoSessions, DemoSessionExpiredError, demoWriteLimitReached } from './demo.ts';
 import { InputError, ConflictError, NotFoundError } from './domain/errors.ts';
 import { operationRoutes } from './operations/routes.ts';
 import { reportRoutes } from './reports/routes.ts';
@@ -60,9 +60,8 @@ export async function buildApp(options: Options = {}) {
       }
       const key = request.headers['idempotency-key'];
       const replay = typeof key === 'string' && request.database.prepare('SELECT 1 FROM operation_requests WHERE request_key = ?').get(key);
-      if (request.method === 'POST' && /^\/api\/(products|receipts|sales)$/.test(request.url) && !replay && Number(request.database.prepare(
-        'SELECT (SELECT COUNT(*) FROM receipts) + (SELECT COUNT(*) FROM sales) + (SELECT COUNT(*) FROM products) AS n'
-      ).get()!.n) >= 500) return reply.code(429).send({ error: 'Достигнут лимит операций демо' });
+      if (request.method === 'POST' && !replay && demoWriteLimitReached(request.database, /^\/api\/(products|receipts|sales)$/.test(request.url)))
+        return reply.code(429).send({ error: 'Достигнут лимит операций демо' });
     } else {
       if (!options.access && !readOnly && request.headers.origin &&
           (!URL.canParse(request.headers.origin) || new URL(request.headers.origin).host !== request.headers.host))

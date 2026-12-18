@@ -5,6 +5,13 @@ import { seed } from './database/seed.ts';
 
 export class DemoSessionExpiredError extends Error {}
 
+export function demoWriteLimitReached(db: DatabaseSync, createsRecord = false) {
+  if (Number(db.prepare('SELECT COUNT(*) AS n FROM operation_requests').get()!.n) >= 500) return true;
+  return createsRecord && Number(db.prepare(
+    'SELECT (SELECT COUNT(*) FROM receipts) + (SELECT COUNT(*) FROM sales) + (SELECT COUNT(*) FROM products) AS n'
+  ).get()!.n) >= 500;
+}
+
 // Each browser gets its own bounded, disposable database. Public visitors
 // cannot alter another visitor's report or the local persistent database.
 export class DemoSessions {
