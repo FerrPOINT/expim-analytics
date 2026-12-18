@@ -115,9 +115,9 @@ export function App() {
     if (refreshed && readPeriod(window.location.search)) window.history.replaceState(null, '', periodUrl(next));
     setNotice(refreshed ? 'Операция сохранена. Показатели пересчитаны.' : 'Операция сохранена. Не удалось обновить отчёт.');
   }
-  async function productSaved() {
+  async function refreshSaved(message = 'Товар сохранён.') {
     const refreshed = await load(period);
-    setNotice(refreshed ? 'Товар сохранён.' : 'Товар сохранён. Не удалось обновить отчёт.');
+    setNotice(refreshed ? message : message + ' Не удалось обновить отчёт.');
   }
   async function recover() {
     setRecovering(true);
@@ -192,9 +192,11 @@ export function App() {
       </div>
     </main>
     {modal === 'operation' && data && <OperationForm products={data.byProduct} date={localToday()} demo={data.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={saved}/>}
-    {modal === 'product' && <ProductForm demo={data?.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={productSaved}/>}
-    {modal === 'catalog' && data && <Catalog products={data.byProduct} demo={data.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={productSaved}/>}
-    {modal === 'closure' && data && <PeriodClosure demo={data.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={productSaved}/>}
+    {modal === 'product' && <ProductForm demo={data?.dataMode === 'demo'} onClose={() => setModal(null)} onSaved={refreshSaved}/>}
+    {modal === 'catalog' && data && <Catalog products={data.byProduct} demo={data.dataMode === 'demo'} onClose={() => setModal(null)}
+      onSaved={() => refreshSaved('Привязки сохранены.')}/>}
+    {modal === 'closure' && data && <PeriodClosure demo={data.dataMode === 'demo'} onClose={() => setModal(null)}
+      onSaved={() => refreshSaved('Период закрыт.')}/>}
     {typeof modal === 'number' && <SaleDetail key={modal} id={modal} onClose={() => setModal(null)}/>}
   </div>;
 }

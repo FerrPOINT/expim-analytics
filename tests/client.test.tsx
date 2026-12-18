@@ -43,6 +43,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('analytics interface', () => {
+  test('confirms period closure with the correct message', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ id: 1 }) });
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      const user = userEvent.setup();
+      render(<App/>);
+      await screen.findByText('1 610 ₽');
+      await user.click(screen.getByRole('button', { name: 'Закрыть период' }));
+      await user.type(screen.getByLabelText('Закрыть по дату'), '2026-12-06');
+      await user.click(screen.getByRole('button', { name: 'Подтвердить закрытие' }));
+      await screen.findByText('Период закрыт.');
+      expect(fetcher.mock.calls[0][0]).toBe('/api/period-closures');
+    } finally { localStorage.clear(); vi.unstubAllGlobals(); }
+  });
+
   test('opens catalog and closure and drills down from expense categories', async () => {
     const user = userEvent.setup();
     render(<App/>);
