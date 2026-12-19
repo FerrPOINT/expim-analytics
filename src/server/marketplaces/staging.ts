@@ -65,25 +65,38 @@ export function reconcileSource(db: DatabaseSync, sourceId: number, versionId: n
     linkSource(db, sourceId, versionId, saleId, revenue, expenses, key, actor));
 }
 
+function reportVerified(db: DatabaseSync, account: string, externalId: string): boolean {
+  const match = /^([1-9]\d*):([1-9]\d*)$/.exec(externalId);
+  if (!match) return false;
+  const check = db.prepare(`SELECT matches FROM source_report_checks
+    WHERE marketplace = 'Wildberries' AND account = ? AND report_id = ? AND currency = 'RUB'
+    ORDER BY id DESC LIMIT 1`).get(account, match[1]);
+  return check?.matches === 1;
+}
+
 function linkSource(db: DatabaseSync, sourceId: number, versionId: number, saleId: number,
   revenue: number, expenses: number, key: string, actor?: string) {
-    const source = db.prepare(`SELECT s.marketplace, s.present, MAX(v.id) AS version FROM source_records s
-      JOIN source_versions v ON v.source_id = s.id WHERE s.id = ? GROUP BY s.id`).get(sourceId);
-    if (!source) throw new NotFoundError('Запись источника не найдена');
-    if (!source.present) throw new ConflictError('Запись отсутствует в последней выгрузке');
-    if (source.version !== versionId) throw new ConflictError('Источник изменился. Обновите список.');
+  const source = db.prepare(`SELECT s.marketplace, s.account, s.external_id, s.present, MAX(v.id) AS version FROM source_records s
+    JOIN source_versions v ON v.source_id = s.id WHERE s.id = ? GROUP BY s.id`).get(sourceId);
+  if (!source) throw new NotFoundError('Запись источника не найдена');
+  if (!source.present) throw new ConflictError('Запись отсутствует в последней выгрузке');
+  if (source.version !== versionId) throw new ConflictError('Источник изменился. Обновите список.');
+  if (source.marketplace === 'Wildberries' && !reportVerified(db, String(source.account), String(source.external_id)))
+    throw new ConflictError('Контрольные суммы отчёта WB не подтверждены');
   const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(saleId) as
     { product_id: number; marketplace: Marketplace; date: string; quantity: number; unit_price: number } | undefined;
-    if (!sale) throw new NotFoundError('Продажа не найдена');
-    if (sale.marketplace !== source.marketplace) throw new ConflictError('Маркетплейс продажи не совпадает с источником');
+  if (!sale) throw new NotFoundError('Продажа не найдена');
+  if (sale.marketplace !== source.marketplace) throw new ConflictError('Маркетплейс продажи не совпадает с источником');
+  const linked = db.prepare('SELECT sale_id FROM source_reconciliations WHERE source_id = ? ORDER BY id DESC LIMIT 1').get(sourceId);
+  if (linked && linked.sale_id !== saleId) throw new ConflictError('Источник уже связан с другой продажей');
   const payload = JSON.parse(String(db.prepare('SELECT payload FROM source_versions WHERE id = ?').get(versionId)!.payload));
   if (matchesSourceSale(db, sale.marketplace, payload, sale) !== revenue)
     throw new ConflictError('Контрольная выручка не совпадает с источником');
-    const other = db.prepare(`SELECT 1 FROM source_reconciliations r WHERE r.sale_id = ? AND r.source_id <> ?
-      AND r.id = (SELECT MAX(x.id) FROM source_reconciliations x WHERE x.source_id = r.source_id)` ).get(saleId, sourceId);
-    if (other) throw new ConflictError('Продажа уже связана с другим источником');
-    return Number(db.prepare(`INSERT INTO source_reconciliations(source_id,version_id,sale_id,expected_revenue,expected_expenses,actor,request_key)
-      VALUES (?,?,?,?,?,?,?)`).run(sourceId, versionId, saleId, revenue, expenses, actor ?? null, key).lastInsertRowid);
+  const other = db.prepare(`SELECT 1 FROM source_reconciliations r WHERE r.sale_id = ? AND r.source_id <> ?
+    AND r.id = (SELECT MAX(x.id) FROM source_reconciliations x WHERE x.source_id = r.source_id)` ).get(saleId, sourceId);
+  if (other) throw new ConflictError('Продажа уже связана с другим источником');
+  return Number(db.prepare(`INSERT INTO source_reconciliations(source_id,version_id,sale_id,expected_revenue,expected_expenses,actor,request_key)
+    VALUES (?,?,?,?,?,?,?)`).run(sourceId, versionId, saleId, revenue, expenses, actor ?? null, key).lastInsertRowid);
 }
 
 // The operator supplies a normalized sale and independent control totals. Posting and
@@ -95,8 +108,6 @@ export function applySource(db: DatabaseSync, sourceId: number, version: number,
   if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(fees) || amount !== revenue || fees !== expenses)
     throw new ConflictError('Суммы продажи не совпадают с контрольными');
   const source = { fingerprint: ['source', sourceId, version, saleId, revenue, expenses], complete: (id: number) => {
-    const linked = db.prepare('SELECT sale_id FROM source_reconciliations WHERE source_id = ? ORDER BY id DESC LIMIT 1').get(sourceId);
-    if (linked && linked.sale_id !== id) throw new ConflictError('Источник уже связан с другой продажей');
     linkSource(db, sourceId, version, id, revenue, expenses, key, actor);
   } };
   return saleId === null ? addOperation(db, 'sale', sale, key, actor, source)
@@ -130,8 +141,9 @@ export function sourcePage(db: DatabaseSync, limit: number, offset: number, id?:
         if (!(error instanceof ConflictError)) throw error;
       }
     }
+    const verified = row.marketplace !== 'Wildberries' || reportVerified(db, row.account, row.externalId);
     return { ...row, status: !present ? 'missing' : !row.saleId ? 'unlinked' : versionId !== row.version ? 'changed' :
-      !identityMatches || row.expectedRevenue !== row.actualRevenue || row.expectedExpenses !== row.actualExpenses ? 'difference' : 'reviewed' };
+      !verified || !identityMatches || row.expectedRevenue !== row.actualRevenue || row.expectedExpenses !== row.actualExpenses ? 'difference' : 'reviewed' };
   });
   const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM source_records s ${where}`).get(...params)!.n);
   return { items, total };

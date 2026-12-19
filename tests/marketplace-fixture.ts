@@ -5,5 +5,5 @@ export function mapOzonProduct(db: DatabaseSync) {
 }
 export function ozonSale(revenue = '3000') {
   return { accrued_category: 'POSTING', date: '2026-12-05', posting: { products: [{ sku: 123, quantity: 2,
-    commission: { sale_amount: { value: revenue, currency: 'RUB' } } }] } };
+    commission: { sale_amount: { amount: revenue, currency: 'RUB' } } }] } };
 }

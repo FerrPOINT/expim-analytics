@@ -83,7 +83,8 @@ export async function fetchOzon(from: string, to: string, credentials: { clientI
         if (total.currency !== 'RUB') throw new Error('Поддерживается только валюта RUB');
         rows.push({ externalId: identifier(payload.accrual_id), date, payload });
       }
-      const next = String(page.last_id ?? '');
+      if (typeof page.last_id !== 'string') throw new Error('Ozon не указал курсор выгрузки');
+      const next = page.last_id;
       if (next && seen.has(next)) throw new Error('Ozon повторил курсор');
       if (next) seen.add(next);
       cursor = next;

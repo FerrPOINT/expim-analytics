@@ -52,8 +52,8 @@ test('rejects malformed or foreign-currency source values', () => {
     withProduct({ ...product, sku: 0 }), withProduct({ ...product, quantity: 0 }),
     withProduct({ ...product, quantity: 1.5 }), withProduct({ ...product, quantity: 100001 }),
     withProduct({ ...product, commission: null }),
-    withProduct({ ...product, commission: { sale_amount: { value: '10', currency: 'USD' } } }),
-    withProduct({ ...product, commission: { sale_amount: { value: 'bad', currency: 'RUB' } } })
+    withProduct({ ...product, commission: { sale_amount: { amount: '10', currency: 'USD' } } }),
+    withProduct({ ...product, commission: { sale_amount: { amount: 'bad', currency: 'RUB' } } })
   ]) expect(() => sourceSale('Ozon', payload)).toThrow('однозначной продажи');
   expect(sourceSale('Ozon', base)).toEqual({ product: '123', date: '2026-12-05', quantity: 2, revenue: 300000 });
 });

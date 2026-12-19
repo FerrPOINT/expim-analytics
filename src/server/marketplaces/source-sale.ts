@@ -26,7 +26,7 @@ function record(value: unknown): Record<string, unknown> {
 function money(value: unknown): number {
   const amount = record(value);
   if (amount.currency !== 'RUB') throw unsupported();
-  return marketplaceCents(amount.value);
+  return marketplaceCents(amount.amount);
 }
 
 // Only these source shapes identify one sale unambiguously. Other accruals
